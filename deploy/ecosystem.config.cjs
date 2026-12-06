@@ -15,12 +15,14 @@ module.exports = {
         PORT: '3001',
         APP_NAME: 'cf-clearance-api',
         RATE_LIMIT_WINDOW_MS: '60000',
-        RATE_LIMIT_MAX: '30',
+        RATE_LIMIT_MAX: '200',
+        BYPASS_RATE_LIMIT_WINDOW_MS: '60000',
+        BYPASS_RATE_LIMIT_MAX: '10',
         CORS_ORIGIN: '*',
         BYPASS_TIMEOUT_MS: '60000',
         CHALLENGE_SETTLE_MS: '3000',
         BROWSER_MAX_CONTEXTS: '3',
-        SESSION_TTL_MS: '1500000',  // 25 menit fallback (cookie.expires lebih akurat kalau ada)
+        SESSION_TTL_MS: '1800000',  // 30 menit (default cf_clearance per Cloudflare docs)
       },
       out_file: '/home/andhika/.pm2/logs/cf-clearance-out.log',
       error_file: '/home/andhika/.pm2/logs/cf-clearance-err.log',
