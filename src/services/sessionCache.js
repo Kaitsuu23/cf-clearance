@@ -33,13 +33,16 @@ export const setSession = (url, session) => {
   if (cfCookie?.expires && cfCookie.expires > 0) {
     // expires dari puppeteer dalam detik (Unix timestamp float)
     const cookieExpiresMs = cfCookie.expires * 1000;
-    // Cap maksimal 24 jam — site kadang set expires sangat jauh (tahunan)
-    const maxTtlMs = Math.min(cookieExpiresMs - now - 60_000, 24 * 60 * 60 * 1000);
-    if (maxTtlMs <= 0) {
+    const cookieRemainingMs = cookieExpiresMs - now - 60_000; // 60s buffer
+
+    if (cookieRemainingMs <= 0) {
       logger.warn('cf_clearance cookie already expired or expiring soon, not caching', { origin });
       return null;
     }
-    expiresAt = now + maxTtlMs;
+
+    // Pakai yang lebih kecil antara cookie expires dan SESSION_TTL_MS
+    // Site bisa set expires tahunan — kita tidak ikut, max SESSION_TTL_MS
+    expiresAt = now + Math.min(cookieRemainingMs, env.sessionTtlMs);
   }
 
   const entry = {
