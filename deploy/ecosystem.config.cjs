@@ -22,7 +22,7 @@ module.exports = {
         BYPASS_TIMEOUT_MS: '60000',
         CHALLENGE_SETTLE_MS: '3000',
         BROWSER_MAX_CONTEXTS: '3',
-        SESSION_TTL_MS: '1800000',  // 30 menit (default cf_clearance per Cloudflare docs)
+        SESSION_TTL_MS: '1500000',  // 25 menit (default cf_clearance per Cloudflare docs)
       },
       out_file: '/home/andhika/.pm2/logs/cf-clearance-out.log',
       error_file: '/home/andhika/.pm2/logs/cf-clearance-err.log',

@@ -27,7 +27,6 @@ export const env = {
   challengeSettleMs: parsePositiveInt(process.env.CHALLENGE_SETTLE_MS, 3000),
   browserMaxContexts: parsePositiveInt(process.env.BROWSER_MAX_CONTEXTS, 3),
 
-  // Session cache — TTL default 30 menit (cf_clearance default per Cloudflare docs)
-  // https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/challenge-passage/
-  sessionTtlMs: parsePositiveInt(process.env.SESSION_TTL_MS, 30 * 60 * 1000),
+  // Session cache — TTL default 25 menit
+  sessionTtlMs: parsePositiveInt(process.env.SESSION_TTL_MS, 25 * 60 * 1000),
 };

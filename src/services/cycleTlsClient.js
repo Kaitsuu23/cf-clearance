@@ -148,6 +148,12 @@ export const fetchWithSession = async (url, {
   }
 
   logger.info('CycleTLS request complete', { url, status: response.status });
+  if (response.status === 0) {
+    logger.warn('CycleTLS returned status 0 (network/TLS/redirect error)', {
+      url,
+      bodyPreview: typeof response.body === 'string' ? response.body.slice(0, 200) : '',
+    });
+  }
 
   return {
     status: response.status,

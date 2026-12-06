@@ -84,8 +84,8 @@ export const handleFetch = asyncHandler(async (req, res) => {
   let result = await doFetch(session);
   let retried = false;
 
-  // 403 = session expired / invalid — invalidate dan bypass ulang sekali
-  if (result.status === 403) {
+  // 403 / 0 = session expired / invalid / connection reset — invalidate dan bypass ulang sekali
+  if (result.status === 403 || result.status === 0) {
     invalidateSession(url);
     session = await getWafSession(url, { force: true });
     result = await doFetch(session);
