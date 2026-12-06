@@ -5,7 +5,7 @@ import { logger } from '../utils/logger.js';
 
 const DEFAULT_TIMEOUT_MS = env.bypassTimeoutMs;
 const CHALLENGE_SETTLE_MS = env.challengeSettleMs;
-const POLL_INTERVAL_MS = 800;
+const POLL_INTERVAL_MS = 500;
 
 const CF_CHALLENGE_PATTERNS = [
   /just a moment/i,
@@ -19,8 +19,8 @@ const isChallengeTitle = (title = '') =>
   CF_CHALLENGE_PATTERNS.some((re) => re.test(title));
 
 /**
- * Poll sampai cf_clearance muncul ATAU title tidak lagi challenge.
- * Cek cookie adalah cara paling reliable — CF set cookie ini tepat setelah challenge selesai.
+ * Poll sampai cf_clearance muncul ATAU title bersih dari challenge.
+ * Return cookies snapshot saat kondisi terpenuhi.
  */
 const waitForBypass = async (page, timeoutMs) => {
   const deadline = Date.now() + timeoutMs;
@@ -28,60 +28,56 @@ const waitForBypass = async (page, timeoutMs) => {
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
 
-    // Primary check: cf_clearance cookie sudah ada?
     try {
       const cookies = await page.cookies();
       if (cookies.some((c) => c.name === 'cf_clearance')) {
         logger.info('cf_clearance cookie detected — challenge cleared');
-        return { cleared: true, cookies };
+        return { cleared: true };
       }
-    } catch {
-      // page mungkin sedang navigasi, lanjut polling
-    }
+    } catch { /* page navigating, skip */ }
 
-    // Fallback: title sudah bersih?
     try {
       const title = await page.title();
       if (!isChallengeTitle(title)) {
-        const cookies = await page.cookies().catch(() => []);
-        return { cleared: true, cookies };
+        logger.info('Challenge title cleared', { title });
+        return { cleared: true };
       }
-    } catch {
-      // skip
-    }
+    } catch { /* skip */ }
   }
 
-  // Satu cek terakhir sebelum timeout
+  // Last check
   try {
     const cookies = await page.cookies();
     if (cookies.some((c) => c.name === 'cf_clearance')) {
-      return { cleared: true, cookies };
+      return { cleared: true };
     }
-  } catch {
-    // ignore
-  }
+  } catch { /* ignore */ }
 
-  return { cleared: false, cookies: [] };
+  return { cleared: false };
 };
 
 /**
  * Obtain a Cloudflare WAF session.
- * Returns cookies (including cf_clearance) + headers bound to this server's IP.
+ *
+ * PENTING: tidak ada navigate ulang setelah bypass.
+ * Navigate ulang ke URL yang sama bisa trigger challenge baru di site agresif.
+ * Cookie cf_clearance sudah valid dari navigasi pertama — langsung ambil saja.
  */
 export const getWafSession = async (url, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) => {
   const { page, release } = await acquirePage();
   const startedAt = Date.now();
 
   try {
-    // Capture request headers via CDP
+    // Capture headers via CDP — tidak konflik dengan rebrowser patches
     const client = await page.createCDPSession();
     await client.send('Network.enable');
+
     let capturedHeaders = null;
     const targetOrigin = new URL(url).origin;
 
-    client.on('Network.requestWillBeSent', (params) => {
-      if (!capturedHeaders && params.request.url.startsWith(targetOrigin)) {
-        capturedHeaders = params.request.headers;
+    client.on('Network.requestWillBeSent', ({ request }) => {
+      if (!capturedHeaders && request.url.startsWith(targetOrigin)) {
+        capturedHeaders = request.headers;
       }
     });
 
@@ -94,7 +90,7 @@ export const getWafSession = async (url, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}
       logger.info('CF challenge detected, waiting...', { url, title: title0 });
 
       const remaining = timeoutMs - (Date.now() - startedAt);
-      const { cleared, cookies: pollCookies } = await waitForBypass(page, remaining);
+      const { cleared } = await waitForBypass(page, remaining);
 
       if (!cleared) {
         throw new AppError(
@@ -105,31 +101,17 @@ export const getWafSession = async (url, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}
         );
       }
 
+      // Tunggu page settle setelah challenge resolve — CF biasanya redirect sekali lagi
       await new Promise((r) => setTimeout(r, CHALLENGE_SETTLE_MS));
     }
 
-    // Navigate ulang untuk capture headers post-challenge yang bersih
-    capturedHeaders = null;
-    const remainingNav = timeoutMs - (Date.now() - startedAt);
-    if (remainingNav > 5000) {
-      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: remainingNav });
-      await new Promise((r) => setTimeout(r, 1500));
-    }
-
+    // Ambil semua data dari page yang sudah di-bypass
+    // JANGAN navigate ulang — bisa trigger challenge baru
     const [cookies, userAgent, finalTitle] = await Promise.all([
       page.cookies(),
       page.evaluate(() => navigator.userAgent),
       page.title().catch(() => ''),
     ]);
-
-    if (isChallengeTitle(finalTitle)) {
-      throw new AppError(
-        `Page still showing CF challenge after bypass: "${finalTitle}"`,
-        502,
-        'BYPASS_FAILED',
-        { url, title: finalTitle }
-      );
-    }
 
     const solveTimeMs = Date.now() - startedAt;
     logger.info('WAF session obtained', {
@@ -154,6 +136,7 @@ export const getWafSession = async (url, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}
 
 /**
  * Fetch full HTML of a Cloudflare-protected page.
+ * Bypass + ambil konten dalam satu navigasi.
  */
 export const getPageSource = async (url, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) => {
   const { page, release } = await acquirePage();
