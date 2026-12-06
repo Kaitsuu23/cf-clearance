@@ -1,18 +1,19 @@
 import app from './app.js';
 import { env } from './config/env.js';
 import { logger } from './utils/logger.js';
+import { closeBrowser } from './utils/browserPool.js';
+import { exitCycleTLS } from './services/cycleTlsClient.js';
 
 const server = app.listen(env.port, () => {
-  logger.info(`Server running on port ${env.port}`, {
-    env: env.nodeEnv,
-    targetUrl: env.targetUrl
-  });
+  logger.info(`Server running on port ${env.port}`, { env: env.nodeEnv });
 });
 
 const shutdown = (signal) => {
   logger.info(`${signal} received, shutting down gracefully...`);
-  server.close(() => {
+  server.close(async () => {
     logger.info('HTTP server closed');
+    await closeBrowser();
+    await exitCycleTLS();
     process.exit(0);
   });
 

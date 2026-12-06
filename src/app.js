@@ -8,22 +8,18 @@ import apiRoutes from './routes/apiRoutes.js';
 
 const app = express();
 
-// Trust reverse proxy headers when deployed behind Nginx / Cloudflare on a VPS
 app.set('trust proxy', 1);
 
-// Static test website
 app.use(express.static('public'));
-
 app.use(
   cors({
     origin: env.corsOrigin === '*' ? '*' : env.corsOrigin.split(',').map((o) => o.trim()),
-    methods: ['GET', 'POST']
+    methods: ['GET', 'POST'],
   })
 );
 app.use(express.json());
 app.use(requestLogger);
 app.use('/api', apiRateLimiter);
-
 app.use('/api', apiRoutes);
 
 app.use(notFoundHandler);

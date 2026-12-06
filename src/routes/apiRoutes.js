@@ -1,35 +1,23 @@
 import { Router } from 'express';
 import { getHealth } from '../controllers/healthController.js';
-import { getDocs, getHome, getInfo } from '../controllers/scrapeController.js';
 import {
-  handleCreateTask,
-  handleGetResult,
-  handleSolveSource,
-  handleSolveWafSession
-} from '../controllers/solverController.js';
+  handleFetch,
+  handleSource,
+  handleStatus,
+  handleWafSession,
+} from '../controllers/bypassController.js';
 import {
-  validateCreateTask,
-  validateGetResult,
-  validateScrapeQuery,
-  validateSource,
-  validateTestSession,
-  validateWafSession
+  validateBypassFetch,
+  validateBypassRequest,
 } from '../utils/validator.js';
-import { handleTestSession } from '../controllers/sessionTestController.js';
 
 const router = Router();
 
-router.get('/home', validateScrapeQuery, getHome);
-router.get('/docs', validateScrapeQuery, getDocs);
-router.get('/info', validateScrapeQuery, getInfo);
-
-// Upstream solver API proxies
-router.post('/solver/createTask', validateCreateTask, handleCreateTask);
-router.post('/solver/getResult', validateGetResult, handleGetResult);
-router.post('/solver/waf-session', validateWafSession, handleSolveWafSession);
-router.post('/solver/source', validateSource, handleSolveSource);
-router.post('/test-session', validateTestSession, handleTestSession);
-
-router.get('/health', getHealth);
+// Bypass endpoints — semua jalan lokal via puppeteer-real-browser + cycletls
+router.post('/waf-session', validateBypassRequest, handleWafSession);
+router.post('/source',      validateBypassRequest, handleSource);
+router.post('/fetch',       validateBypassFetch,   handleFetch);
+router.get('/status',       handleStatus);
+router.get('/health',       getHealth);
 
 export default router;

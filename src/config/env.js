@@ -8,16 +8,18 @@ const parsePositiveInt = (value, fallback) => {
 };
 
 export const env = {
-  port: parsePositiveInt(process.env.PORT, 3000),
+  port: parsePositiveInt(process.env.PORT, 3001),
   nodeEnv: process.env.NODE_ENV || 'development',
-  targetUrl: (process.env.TARGET_URL || 'https://cap.jhx.my.id').replace(/\/+$/, ''),
-  solverApiUrl: (process.env.SOLVER_API_URL || process.env.TARGET_URL || 'https://cap.jhx.my.id').replace(/\/+$/, ''),
-  sourceName: process.env.SOURCE_NAME || 'cap.jhx.my.id',
-  requestTimeoutMs: parsePositiveInt(process.env.REQUEST_TIMEOUT_MS, 10000),
-  solverPollIntervalMs: parsePositiveInt(process.env.SOLVER_POLL_INTERVAL_MS, 3000),
-  solverMaxWaitMs: parsePositiveInt(process.env.SOLVER_MAX_WAIT_MS, 120000),
-  cacheTtlSeconds: parsePositiveInt(process.env.CACHE_TTL_SECONDS, 300),
+  appName: process.env.APP_NAME || 'cf-clearance-api',
+
+  // Rate limiter
   rateLimitWindowMs: parsePositiveInt(process.env.RATE_LIMIT_WINDOW_MS, 60000),
-  rateLimitMax: parsePositiveInt(process.env.RATE_LIMIT_MAX, 60),
-  corsOrigin: process.env.CORS_ORIGIN || '*'
+  rateLimitMax: parsePositiveInt(process.env.RATE_LIMIT_MAX, 30),
+
+  corsOrigin: process.env.CORS_ORIGIN || '*',
+
+  // Local bypass (puppeteer-real-browser)
+  bypassTimeoutMs: parsePositiveInt(process.env.BYPASS_TIMEOUT_MS, 60000),
+  challengeSettleMs: parsePositiveInt(process.env.CHALLENGE_SETTLE_MS, 3000),
+  browserMaxContexts: parsePositiveInt(process.env.BROWSER_MAX_CONTEXTS, 3),
 };

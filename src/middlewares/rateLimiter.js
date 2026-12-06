@@ -9,7 +9,7 @@ export const apiRateLimiter = rateLimit({
   handler: (_req, res) => {
     return res.status(429).json({
       success: false,
-      source: env.sourceName,
+      source: env.appName,
       error: {
         code: 'RATE_LIMIT_EXCEEDED',
         message: 'Too many requests. Please try again later.'

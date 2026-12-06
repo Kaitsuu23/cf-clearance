@@ -1,19 +1,15 @@
-import { cache } from '../config/cache.js';
-import { env } from '../config/env.js';
+import { getStats } from '../utils/browserPool.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendSuccess } from '../utils/response.js';
+import { env } from '../config/env.js';
 
-export const getHealth = (_req, res) => {
-  const cacheStats = cache.getStats();
-
+export const getHealth = asyncHandler(async (_req, res) => {
+  const pool = getStats();
   return sendSuccess(res, {
     status: 'ok',
     environment: env.nodeEnv,
     uptimeSeconds: Math.floor(process.uptime()),
     timestamp: new Date().toISOString(),
-    cache: {
-      keys: cache.keys().length,
-      hits: cacheStats.hits,
-      misses: cacheStats.misses
-    }
+    browser: pool,
   });
-};
+});
