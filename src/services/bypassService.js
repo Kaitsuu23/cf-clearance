@@ -137,8 +137,14 @@ export const getWafSession = async (url, { timeoutMs = DEFAULT_TIMEOUT_MS, force
     };
 
     // Simpan ke cache
-    setSession(url, result);
-    return { ...result, fromCache: false };
+    const cached = setSession(url, result);
+    return {
+      ...result,
+      sessionId: cached?.sessionId || null,
+      cachedAt: cached?.cachedAt || null,
+      expiresAt: cached?.expiresAt || null,
+      fromCache: false,
+    };
   } finally {
     await release();
   }

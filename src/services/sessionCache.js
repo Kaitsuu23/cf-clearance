@@ -8,6 +8,7 @@
  *  1. TTL habis (default 90 menit)
  *  2. Caller explicit invalidate (misal setelah dapat 403 dari /api/fetch)
  */
+import crypto from 'node:crypto';
 import { env } from '../config/env.js';
 import { logger } from '../utils/logger.js';
 
@@ -45,8 +46,10 @@ export const setSession = (url, session) => {
     expiresAt = now + Math.min(cookieRemainingMs, env.sessionTtlMs);
   }
 
+  const sessionId = crypto.randomBytes(4).toString('hex');
   const entry = {
     ...session,
+    sessionId,
     origin,
     cachedAt: now,
     expiresAt,
@@ -54,6 +57,7 @@ export const setSession = (url, session) => {
   store.set(origin, entry);
   const ttlMin = Math.round((expiresAt - now) / 60000);
   logger.info('Session cached', {
+    sessionId,
     origin,
     cookieCount: session.cookies?.length,
     ttlMin,
@@ -74,12 +78,13 @@ export const getSession = (url) => {
 
   if (Date.now() > entry.expiresAt) {
     store.delete(origin);
-    logger.info('Session expired, removed from cache', { origin });
+    logger.info('Session expired, removed from cache', { sessionId: entry.sessionId, origin });
     return null;
   }
 
   const ageMs = Date.now() - entry.cachedAt;
   logger.info('Session cache hit', {
+    sessionId: entry.sessionId,
     origin,
     ageMs,
     remainingMs: entry.expiresAt - Date.now(),
@@ -93,9 +98,9 @@ export const getSession = (url) => {
  */
 export const invalidateSession = (url) => {
   const origin = getOrigin(url);
-  const had = store.has(origin);
+  const entry = store.get(origin);
   store.delete(origin);
-  if (had) logger.info('Session invalidated', { origin });
+  if (entry) logger.info('Session invalidated', { sessionId: entry.sessionId, origin });
 };
 
 /**
@@ -110,6 +115,7 @@ export const listSessions = () => {
       continue;
     }
     result.push({
+      sessionId: entry.sessionId,
       origin,
       cachedAt: new Date(entry.cachedAt).toISOString(),
       expiresAt: new Date(entry.expiresAt).toISOString(),

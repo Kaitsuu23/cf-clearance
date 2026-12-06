@@ -382,7 +382,7 @@
         return `<div class="session-card">
           <div>
             <div class="origin">${s.origin}</div>
-            <div class="meta"><span>cached ${s.cachedAt.slice(11,19)}</span><span>${s.cookieCount} cookies</span><span>cf_clearance ${s.hasCfClearance ? 'ada' : 'tidak ada'}</span></div>
+            <div class="meta"><span>id ${s.sessionId || '-'}</span><span>cached ${s.cachedAt.slice(11,19)}</span><span>${s.cookieCount} cookies</span><span>cf_clearance ${s.hasCfClearance ? 'ada' : 'tidak ada'}</span></div>
           </div>
           <div class="side">
             <span class="timer ${timerCls}">${label} left</span>
