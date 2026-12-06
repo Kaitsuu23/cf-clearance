@@ -17,23 +17,44 @@ const getOrigin = (url) => new URL(url).origin;
 
 /**
  * Simpan session ke cache.
- * @param {string} url  - URL target (hanya origin-nya yang dipakai sebagai key)
+ * TTL diambil dari expires cookie cf_clearance kalau ada,
+ * fallback ke env.sessionTtlMs (25 menit).
+ *
+ * @param {string} url
  * @param {{ cookies, headers, userAgent, title, solveTimeMs }} session
  */
 export const setSession = (url, session) => {
   const origin = getOrigin(url);
   const now = Date.now();
+
+  // Baca expires dari cf_clearance cookie — ini TTL paling akurat
+  let expiresAt = now + env.sessionTtlMs;
+  const cfCookie = session.cookies?.find((c) => c.name === 'cf_clearance');
+  if (cfCookie?.expires && cfCookie.expires > 0) {
+    // expires dari puppeteer dalam detik (Unix timestamp)
+    const cookieExpiresMs = cfCookie.expires * 1000;
+    // Kurangi 60 detik buffer agar tidak kirim cookie yang sudah hampir expired
+    expiresAt = cookieExpiresMs - 60_000;
+    if (expiresAt <= now) {
+      // Cookie sudah expired atau hampir expired — jangan cache
+      logger.warn('cf_clearance cookie already expired or expiring soon, not caching', { origin });
+      return null;
+    }
+  }
+
   const entry = {
     ...session,
     origin,
     cachedAt: now,
-    expiresAt: now + env.sessionTtlMs,
+    expiresAt,
   };
   store.set(origin, entry);
+  const ttlMin = Math.round((expiresAt - now) / 60000);
   logger.info('Session cached', {
     origin,
     cookieCount: session.cookies?.length,
-    expiresIn: `${Math.round(env.sessionTtlMs / 60000)}m`,
+    ttlMin,
+    source: cfCookie?.expires ? 'cookie.expires' : 'env.sessionTtlMs',
   });
   return entry;
 };
@@ -90,6 +111,7 @@ export const listSessions = () => {
       cachedAt: new Date(entry.cachedAt).toISOString(),
       expiresAt: new Date(entry.expiresAt).toISOString(),
       remainingMs: entry.expiresAt - now,
+      remainingMin: Math.round((entry.expiresAt - now) / 60000),
       cookieCount: entry.cookies?.length ?? 0,
       hasCfClearance: entry.cookies?.some((c) => c.name === 'cf_clearance') ?? false,
     });
