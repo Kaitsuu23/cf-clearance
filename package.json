@@ -1,0 +1,32 @@
+{
+  "name": "cap-jhx-scraper-api",
+  "version": "1.0.0",
+  "description": "REST API using Node.js (Express.js), Axios, and Cheerio to scrape public information from https://cap.jhx.my.id/",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "keywords": [
+    "express",
+    "scraper",
+    "cheerio",
+    "axios",
+    "rest-api",
+    "esm"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "axios": "^1.7.9",
+    "cheerio": "^1.0.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "node-cache": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

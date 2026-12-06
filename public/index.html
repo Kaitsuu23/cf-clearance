@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WAF Session Solver — Test Console</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --panel: #121722;
+      --border: #232b3a;
+      --text: #e6e9f0;
+      --muted: #8b94a7;
+      --accent: #f6821f;
+      --accent-2: #4dd07a;
+      --danger: #ff5b5b;
+      --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      padding: 20px 28px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    header .logo {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.5px;
+    }
+    header .badge {
+      font-size: 12px;
+      padding: 4px 10px;
+      border: 1px solid var(--accent-2);
+      color: var(--accent-2);
+      border-radius: 999px;
+    }
+    main { max-width: 1100px; margin: 0 auto; padding: 24px 20px 60px; }
+
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+    }
+    .card h2 { margin: 0 0 4px; font-size: 15px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
+    .card p.desc { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+
+    label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+    input, select, textarea {
+      width: 100%;
+      background: #0d1119;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 13px;
+      font-family: var(--mono);
+    }
+    input:focus, select:focus, textarea:focus { outline: 1px solid var(--accent); }
+
+    button {
+      margin-top: 12px;
+      width: 100%;
+      background: var(--accent);
+      color: #14100a;
+      font-weight: 700;
+      border: none;
+      border-radius: 8px;
+      padding: 11px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.ghost { background: transparent; color: var(--accent-2); border: 1px solid var(--accent-2); }
+    button.ghost:disabled { color: var(--muted); border-color: var(--border); }
+
+    .status-line {
+      font-size: 12px;
+      font-family: var(--mono);
+      margin-top: 10px;
+      color: var(--muted);
+      min-height: 16px;
+    }
+    .status-line.ok { color: var(--accent-2); }
+    .status-line.err { color: var(--danger); }
+    .spinner {
+      display: inline-block; width: 12px; height: 12px;
+      border: 2px solid var(--muted); border-top-color: var(--accent);
+      border-radius: 50%; animation: spin 0.8s linear infinite;
+      vertical-align: -2px; margin-right: 6px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    pre.json {
+      background: #0d1119;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      overflow: auto;
+      max-height: 320px;
+      white-space: pre-wrap;
+      word-break: break-all;
+      margin: 10px 0 0;
+    }
+
+    table.cookies { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 10px; }
+    table.cookies th, table.cookies td {
+      border: 1px solid var(--border); padding: 6px 8px; text-align: left;
+      font-family: var(--mono); word-break: break-all;
+    }
+    table.cookies th { color: var(--muted); font-weight: 600; }
+    table.cookies td.hl { color: var(--accent-2); font-weight: 700; }
+
+    .verdict {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      display: none;
+    }
+    .verdict.show { display: block; }
+    .verdict.pass { background: rgba(77, 208, 122, 0.12); border: 1px solid var(--accent-2); color: var(--accent-2); }
+    .verdict.fail { background: rgba(255, 91, 91, 0.12); border: 1px solid var(--danger); color: var(--danger); }
+
+    .quick { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .quick button { width: auto; margin-top: 0; font-size: 12px; padding: 6px 12px; background: transparent; color: var(--muted); border: 1px solid var(--border); font-weight: 500; }
+    .quick button:hover { color: var(--text); border-color: var(--accent); }
+
+    #sessionState { font-size: 12px; color: var(--muted); margin-top: 8px; font-family: var(--mono); }
+    .pill { display:inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; border:1px solid var(--border); }
+    .pill.live { color: var(--accent-2); border-color: var(--accent-2); }
+
+    footer { text-align: center; color: var(--muted); font-size: 12px; padding: 20px; border-top: 1px solid var(--border); }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="logo">☁️ CF WAF Session Test Console</span>
+    <span class="badge" id="apiBase">API: —</span>
+  </header>
+
+  <main>
+    <div class="grid">
+
+      <!-- STEP 1: SOLVE -->
+      <section class="card">
+        <h2>1 · Solve WAF Session</h2>
+        <p class="desc">Kirim URL situs target ke solver <code>waf-session</code>. Console akan polling otomatis sampai session siap.</p>
+
+        <label for="targetUrl">Target URL (situs dibalik Cloudflare)</label>
+        <input id="targetUrl" value="https://nopecha.com/demo/cloudflare" spellcheck="false" />
+        <div class="quick">
+          <button type="button" onclick="setUrl('https://nopecha.com/demo/cloudflare')">nopecha demo</button>
+          <button type="button" onclick="setUrl('https://turnstile.zeroclover.io/')">zeroclover</button>
+        </div>
+
+        <button id="solveBtn">⚡ Solve WAF Session</button>
+        <div class="status-line" id="solveStatus">Idle.</div>
+        <pre class="json" id="solveResult">// hasil mentah dari POST /api/solver/waf-session</pre>
+      </section>
+
+      <!-- STEP 2: SESSION -->
+      <section class="card">
+        <h2>2 · Session Hasil Solver</h2>
+        <p class="desc">Cookies &amp; headers yang didapat. <code>cf_clearance</code> di-highlight.</p>
+        <div id="sessionState">Belum ada session. Jalankan step 1 dulu.</div>
+        <table class="cookies" id="cookieTable" style="display:none">
+          <thead><tr><th>Cookie</th><th>Domain</th><th>Value (dipotong)</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <pre class="json" id="headersResult">// headers</pre>
+      </section>
+
+      <!-- STEP 3: TEST -->
+      <section class="card">
+        <h2>3 · Test Pakai Session</h2>
+        <p class="desc">Server mengambil URL target dengan cookies+headers dari session, lalu mengecek apakah challenge "Just a moment..." lolos.</p>
+        <button id="testBtn" class="ghost" disabled>🔬 Test Session ke Target</button>
+        <div class="status-line" id="testStatus">Menunggu session.</div>
+        <div class="verdict" id="verdict"></div>
+        <pre class="json" id="testResult">// POST /api/test-session</pre>
+      </section>
+
+      <!-- STEP 4: SOURCE -->
+      <section class="card">
+        <h2>4 · Get Page Source (bypass + ambil HTML)</h2>
+        <p class="desc">Mode solver <code>source</code>: bypass Cloudflare dilakukan di server solver, lalu HTML halaman dikirim balik. Tidak terikat IP kita, jadi ini cara paling andal ambil konten.</p>
+
+        <label for="sourceUrl">Target URL</label>
+        <input id="sourceUrl" value="https://nopecha.com/demo/cloudflare" spellcheck="false" />
+        <div class="quick">
+          <button type="button" onclick="document.getElementById('sourceUrl').value='https://nopecha.com/demo/cloudflare'">nopecha demo</button>
+          <button type="button" onclick="document.getElementById('sourceUrl').value='https://turnstile.zeroclover.io/'">zeroclover</button>
+        </div>
+
+        <button id="sourceBtn">📄 Ambil Page Source</button>
+        <div class="status-line" id="sourceStatus">Idle.</div>
+        <div class="verdict" id="sourceVerdict"></div>
+        <pre class="json" id="sourceMeta">// meta (jobId, solveTime, ukuran HTML)</pre>
+        <label for="sourceHtml" style="margin-top:12px">Preview HTML (dipotong 2000 karakter)</label>
+        <pre class="json" id="sourceHtml">// HTML muncul di sini</pre>
+      </section>
+
+      <!-- RAW API -->
+      <section class="card">
+        <h2>Raw API Explorer</h2>
+        <p class="desc">Panggil endpoint API lain secara manual (GET /api/home, /api/docs, /api/info, /api/health).</p>
+        <label for="apiPath">Endpoint</label>
+        <select id="apiPath">
+          <option value="/api/home">GET /api/home</option>
+          <option value="/api/docs">GET /api/docs</option>
+          <option value="/api/info">GET /api/info</option>
+          <option value="/api/health">GET /api/health</option>
+        </select>
+        <button id="apiBtn">▶ Kirim Request</button>
+        <div class="status-line" id="apiStatus">Idle.</div>
+        <pre class="json" id="apiResult">// response</pre>
+      </section>
+
+    </div>
+  </main>
+
+  <footer>Test console untuk solver <b>waf-session</b> — jalan lokal di atas Express.</footer>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    let session = null; // { cookies, headers, userAgent, jobId, url }
+
+    const API = window.location.origin;
+    $('apiBase').textContent = 'API: ' + API;
+
+    function setUrl(u) { $('targetUrl').value = u; }
+
+    function setStatus(id, text, cls) {
+      $(id).className = 'status-line' + (cls ? ' ' + cls : '');
+      $(id).innerHTML = text;
+    }
+
+    function showJson(id, data) {
+      $(id).textContent = JSON.stringify(data, null, 2);
+    }
+
+    async function apiFetch(path, options = {}) {
+      const res = await fetch(API + path, {
+        headers: { 'Content-Type': 'application/json' },
+        ...options
+      });
+      const body = await res.json().catch(() => ({ raw: 'non-JSON response' }));
+      if (!res.ok) throw body;
+      return body;
+    }
+
+    // ---------- STEP 1: SOLVE ----------
+    $('solveBtn').addEventListener('click', async () => {
+      const url = $('targetUrl').value.trim();
+      if (!url) return setStatus('solveStatus', 'URL kosong.', 'err');
+
+      $('solveBtn').disabled = true;
+      setStatus('solveStatus', '<span class="spinner"></span>Membuat task waf-session &amp; polling hasil… (bisa 10–60 detik)');
+      $('solveResult').textContent = '// menunggu…';
+
+      const t0 = Date.now();
+      try {
+        const body = await apiFetch('/api/solver/waf-session', {
+          method: 'POST',
+          body: JSON.stringify({ url })
+        });
+        const d = body.data;
+        showJson('solveResult', d);
+
+        const secs = ((Date.now() - t0) / 1000).toFixed(1);
+        setStatus('solveStatus', `✅ Solved — jobId ${d.jobId}, solveTime ${d.solveTime || '?'}, total ${secs}s`, 'ok');
+
+        session = {
+          url,
+          jobId: d.jobId,
+          cookies: d.solution?.cookies || [],
+          headers: d.solution?.headers || {},
+          userAgent: d.solution?.userAgent || null
+        };
+        renderSession();
+        $('testBtn').disabled = false;
+        setStatus('testStatus', 'Session siap. Klik tombol untuk test.');
+      } catch (err) {
+        setStatus('solveStatus', '❌ ' + (err?.error?.message || err?.message || 'Gagal'), 'err');
+        showJson('solveResult', err);
+        $('solveBtn').disabled = false;
+        return;
+      }
+      $('solveBtn').disabled = false;
+    });
+
+    // ---------- STEP 2: RENDER SESSION ----------
+    function renderSession() {
+      if (!session) return;
+      $('sessionState').innerHTML =
+        `jobId: <span class="pill">${session.jobId}</span> · ` +
+        `cookies: <span class="pill">${session.cookies.length}</span> · ` +
+        `userAgent tersedia: <span class="pill ${session.userAgent ? 'live' : ''}">${session.userAgent ? 'yes' : 'no'}</span>`;
+
+      const tbody = $('cookieTable').querySelector('tbody');
+      tbody.innerHTML = '';
+      for (const c of session.cookies) {
+        const tr = document.createElement('tr');
+        const hl = c.name === 'cf_clearance' ? ' class="hl"' : '';
+        tr.innerHTML =
+          `<td${hl}>${c.name}</td>` +
+          `<td>${c.domain || ''}</td>` +
+          `<td>${String(c.value).slice(0, 60)}${String(c.value).length > 60 ? '…' : ''}</td>`;
+        tbody.appendChild(tr);
+      }
+      $('cookieTable').style.display = session.cookies.length ? 'table' : 'none';
+      showJson('headersResult', session.headers);
+    }
+
+    // ---------- STEP 3: TEST SESSION ----------
+    $('testBtn').addEventListener('click', async () => {
+      if (!session) return;
+      $('testBtn').disabled = true;
+      setStatus('testStatus', '<span class="spinner"></span>Mengambil ' + session.url + ' pakai session…');
+      $('verdict').className = 'verdict';
+
+      try {
+        const headers = { ...session.headers };
+        if (session.userAgent && !Object.keys(headers).some(k => k.toLowerCase() === 'user-agent')) {
+          headers['user-agent'] = session.userAgent;
+        }
+        const body = await apiFetch('/api/test-session', {
+          method: 'POST',
+          body: JSON.stringify({
+            url: session.url,
+            cookies: session.cookies,
+            headers
+          })
+        });
+        const d = body.data;
+        showJson('testResult', d);
+
+        const v = $('verdict');
+        if (d.bypassed) {
+          v.className = 'verdict show pass';
+          v.textContent = `✅ BYPASS BERHASIL — HTTP ${d.httpStatus}, tanpa challenge. Judul halaman: ${d.title || '(tanpa title)'}`;
+          setStatus('testStatus', 'Session valid &amp; bisa dipakai.', 'ok');
+        } else {
+          v.className = 'verdict show fail';
+          v.textContent = `❌ GAGAL — HTTP ${d.httpStatus}, challenge terdeteksi: ${d.challengeDetected}`;
+          setStatus('testStatus', 'Session ditolak / challenge muncul.', 'err');
+        }
+      } catch (err) {
+        showJson('testResult', err);
+        setStatus('testStatus', '❌ ' + (err?.error?.message || 'Gagal'), 'err');
+      }
+      $('testBtn').disabled = false;
+    });
+
+    // ---------- STEP 4: GET SOURCE ----------
+    $('sourceBtn').addEventListener('click', async () => {
+      const url = $('sourceUrl').value.trim();
+      if (!url) return setStatus('sourceStatus', 'URL kosong.', 'err');
+
+      $('sourceBtn').disabled = true;
+      setStatus('sourceStatus', '<span class="spinner"></span>Membuat task source &amp; polling… (bisa 10–60 detik)');
+      $('sourceMeta').textContent = '// menunggu…';
+      $('sourceHtml').textContent = '// menunggu…';
+      $('sourceVerdict').className = 'verdict';
+
+      const t0 = Date.now();
+      try {
+        const body = await apiFetch('/api/solver/source', {
+          method: 'POST',
+          body: JSON.stringify({ url })
+        });
+        const d = body.data;
+        const html = d.solution?.token || d.solution?.html || '';
+        const titleMatch = typeof html === 'string' ? html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) : null;
+        const title = titleMatch ? titleMatch[1].replace(/\s+/g, ' ').trim() : '(tanpa title)';
+        const isChallenge = typeof html === 'string' && /just a moment|cf_chl_opt|attention required/i.test(html);
+
+        showJson('sourceMeta', {
+          jobId: d.jobId,
+          status: d.status,
+          solveTime: d.solveTime,
+          waitedMs: d.waitedMs,
+          htmlLength: typeof html === 'string' ? html.length : 0,
+          title
+        });
+
+        const v = $('sourceVerdict');
+        if (isChallenge) {
+          v.className = 'verdict show fail';
+          v.textContent = `❌ Solver balikin halaman challenge, bukan konten asli.`;
+          setStatus('sourceStatus', '❌ Challenge page diterima', 'err');
+        } else {
+          v.className = 'verdict show pass';
+          v.textContent = `✅ BYPASS BERHASIL — konten asli diterima. Title: ${title} (HTML ${typeof html === 'string' ? html.length : 0} bytes)`;
+          setStatus('sourceStatus', `✅ jobId ${d.jobId}, solveTime ${d.solveTime || '?'} , total ${((Date.now() - t0) / 1000).toFixed(1)}s`, 'ok');
+        }
+
+        $('sourceHtml').textContent =
+          typeof html === 'string' ? html.slice(0, 2000) + (html.length > 2000 ? '\n… (dipotong)' : '') : JSON.stringify(html, null, 2);
+      } catch (err) {
+        setStatus('sourceStatus', '❌ ' + (err?.error?.message || 'Gagal'), 'err');
+        showJson('sourceMeta', err);
+        $('sourceHtml').textContent = '// error';
+      }
+      $('sourceBtn').disabled = false;
+    });
+
+    // ---------- RAW API ----------
+    $('apiBtn').addEventListener('click', async () => {
+      const path = $('apiPath').value;
+      setStatus('apiStatus', '<span class="spinner"></span>Loading ' + path + '…');
+      try {
+        const res = await fetch(API + path);
+        const body = await res.json();
+        showJson('apiResult', body);
+        setStatus('apiStatus', '✅ HTTP ' + res.status, 'ok');
+      } catch (err) {
+        setStatus('apiStatus', '❌ ' + err.message, 'err');
+      }
+    });
+  </script>
+</body>
+</html>
