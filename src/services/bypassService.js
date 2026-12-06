@@ -2,6 +2,7 @@ import { acquirePage } from '../utils/browserPool.js';
 import { env } from '../config/env.js';
 import { AppError } from '../utils/AppError.js';
 import { logger } from '../utils/logger.js';
+import { getSession, setSession } from './sessionCache.js';
 
 const DEFAULT_TIMEOUT_MS = env.bypassTimeoutMs;
 const CHALLENGE_SETTLE_MS = env.challengeSettleMs;
@@ -63,7 +64,12 @@ const waitForBypass = async (page, timeoutMs) => {
  * Navigate ulang ke URL yang sama bisa trigger challenge baru di site agresif.
  * Cookie cf_clearance sudah valid dari navigasi pertama — langsung ambil saja.
  */
-export const getWafSession = async (url, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) => {
+export const getWafSession = async (url, { timeoutMs = DEFAULT_TIMEOUT_MS, force = false } = {}) => {
+  if (!force) {
+    const cached = getSession(url);
+    if (cached) return { ...cached, fromCache: true };
+  }
+
   const { page, release } = await acquirePage();
   const startedAt = Date.now();
 
@@ -121,7 +127,7 @@ export const getWafSession = async (url, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}
       solveTimeMs,
     });
 
-    return {
+    const result = {
       cookies,
       headers: capturedHeaders || {},
       userAgent,
@@ -129,6 +135,10 @@ export const getWafSession = async (url, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}
       title: finalTitle,
       solveTimeMs,
     };
+
+    // Simpan ke cache
+    setSession(url, result);
+    return { ...result, fromCache: false };
   } finally {
     await release();
   }

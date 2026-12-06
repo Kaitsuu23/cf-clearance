@@ -22,4 +22,7 @@ export const env = {
   bypassTimeoutMs: parsePositiveInt(process.env.BYPASS_TIMEOUT_MS, 60000),
   challengeSettleMs: parsePositiveInt(process.env.CHALLENGE_SETTLE_MS, 3000),
   browserMaxContexts: parsePositiveInt(process.env.BROWSER_MAX_CONTEXTS, 3),
+
+  // Session cache
+  sessionTtlMs: parsePositiveInt(process.env.SESSION_TTL_MS, 90 * 60 * 1000), // 90 menit default
 };

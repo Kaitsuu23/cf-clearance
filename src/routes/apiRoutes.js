@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { getHealth } from '../controllers/healthController.js';
 import {
   handleFetch,
+  handleInvalidateSession,
   handleSource,
   handleStatus,
   handleWafSession,
@@ -13,11 +14,11 @@ import {
 
 const router = Router();
 
-// Bypass endpoints — semua jalan lokal via puppeteer-real-browser + cycletls
-router.post('/waf-session', validateBypassRequest, handleWafSession);
-router.post('/source',      validateBypassRequest, handleSource);
-router.post('/fetch',       validateBypassFetch,   handleFetch);
-router.get('/status',       handleStatus);
-router.get('/health',       getHealth);
+router.post('/waf-session',  validateBypassRequest, handleWafSession);
+router.post('/source',       validateBypassRequest, handleSource);
+router.post('/fetch',        validateBypassFetch,   handleFetch);
+router.delete('/session',    validateBypassRequest, handleInvalidateSession);
+router.get('/status',        handleStatus);
+router.get('/health',        getHealth);
 
 export default router;

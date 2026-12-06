@@ -3,177 +3,342 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light" />
   <title>CF Clearance API — Test Console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #0b0e14; --panel: #121722; --border: #232b3a;
-      --text: #e6e9f0; --muted: #8b94a7;
-      --accent: #f6821f; --green: #4dd07a; --red: #ff5b5b;
-      --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+      --bg: #f1f3f6;
+      --panel: #ffffff;
+      --line: #dfe3ea;
+      --line-soft: #eceff3;
+      --ink: #151a21;
+      --muted: #5c6674;
+      --accent: #3a4bef;
+      --accent-ink: #2b39c4;
+      --accent-soft: #eaecfe;
+      --green: #11805b;  --green-soft: #e1f4ec;
+      --red: #c23838;    --red-soft: #fbe8e8;
+      --amber: #94650a;  --amber-soft: #fcf0d3;
+      --code-bg: #12161d;
+      --code-ink: #d3dae5;
+      --code-dim: #7d8797;
+      --sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
-    header { padding: 18px 24px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-    header .logo { font-size: 18px; font-weight: 700; color: var(--accent); }
-    header .pill { font-size: 11px; padding: 3px 10px; border: 1px solid var(--green); color: var(--green); border-radius: 999px; }
-    main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 60px; display: flex; flex-direction: column; gap: 16px; }
-    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
-    .card h2 { margin: 0 0 4px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
-    .card p.desc { margin: 0 0 14px; font-size: 13px; color: var(--muted); line-height: 1.6; }
-    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-    @media (max-width: 720px) { .grid2 { grid-template-columns: 1fr; } }
-    label { display: block; font-size: 11px; color: var(--muted); margin: 10px 0 4px; text-transform: uppercase; letter-spacing: 0.5px; }
-    input, select { width: 100%; background: #0d1119; border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 9px 12px; font-size: 13px; font-family: var(--mono); }
-    input:focus, select:focus { outline: 1px solid var(--accent); }
-    button { margin-top: 12px; width: 100%; background: var(--accent); color: #14100a; font-weight: 700; border: none; border-radius: 8px; padding: 10px; font-size: 13px; cursor: pointer; }
-    button:disabled { opacity: 0.45; cursor: not-allowed; }
-    button.ghost { background: transparent; color: var(--green); border: 1px solid var(--green); }
-    button.sm { width: auto; margin-top: 0; font-size: 11px; padding: 5px 12px; background: transparent; color: var(--muted); border: 1px solid var(--border); font-weight: 500; }
-    button.sm:hover { color: var(--text); border-color: var(--accent); }
-    .quick { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-    .status { font-size: 12px; font-family: var(--mono); margin-top: 10px; color: var(--muted); min-height: 16px; }
-    .status.ok { color: var(--green); } .status.err { color: var(--red); }
-    .spinner { display: inline-block; width: 11px; height: 11px; border: 2px solid var(--muted); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 5px; }
+    html { scroll-behavior: smooth; }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .spin { animation-duration: 2s !important; } }
+    body { margin: 0; font-family: var(--sans); font-size: 14px; line-height: 1.5; background: var(--bg); color: var(--ink); min-height: 100vh; -webkit-font-smoothing: antialiased; }
+    code { font-family: var(--mono); font-size: 12px; background: var(--accent-soft); color: var(--accent-ink); padding: 1px 6px; border-radius: 5px; }
+
+    /* ── Header ───────────────────────────────────────── */
+    header { position: sticky; top: 0; z-index: 20; background: rgba(255,255,255,.92); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); padding: 12px 24px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; }
+    .brand-mark { width: 30px; height: 30px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; flex: none; }
+    .brand-mark svg { width: 17px; height: 17px; }
+    .brand-name { font-size: 15px; font-weight: 700; letter-spacing: -.01em; line-height: 1.15; }
+    .brand-sub { font-size: 12px; color: var(--muted); font-weight: 400; display: block; }
+
+    .pill { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 500; padding: 4px 11px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); border-radius: 999px; white-space: nowrap; }
+    .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #b3bac5; flex: none; }
+    .pill.live { color: var(--green); background: var(--green-soft); border-color: #bfe5d4; }
+    .pill.live::before { background: var(--green); }
+    .pill.warn { color: var(--amber); background: var(--amber-soft); border-color: #efd99b; }
+    .pill.warn::before { background: var(--amber); }
+    #apiBadge { font-family: var(--mono); font-size: 11.5px; }
+
+    /* ── Layout ───────────────────────────────────────── */
+    .shell { max-width: 1180px; margin: 0 auto; padding: 28px 20px 24px; display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 36px; }
+    .rail { position: sticky; top: 84px; align-self: start; }
+    .rail nav { display: flex; flex-direction: column; gap: 2px; }
+    .rail a { color: var(--muted); text-decoration: none; font-weight: 500; padding: 7px 12px; border-radius: 8px; border-left: 2px solid transparent; }
+    .rail a:hover { color: var(--ink); background: rgba(255,255,255,.7); }
+    .rail a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .rail .group { margin: 14px 12px 4px; font-size: 12px; color: #8a93a1; font-weight: 500; }
+    main { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+    section[id] { scroll-margin-top: 84px; }
+
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 24px; }
+    .panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+    .panel-head > div { min-width: 0; }
+    .card-title { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700; letter-spacing: -.015em; margin: 0; }
+    .step { width: 24px; height: 24px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 12px; font-weight: 600; display: inline-grid; place-items: center; flex: none; }
+    .card-desc { font-size: 13.5px; color: var(--muted); line-height: 1.65; margin: 6px 0 0; max-width: 70ch; }
+    .card-desc b { color: var(--ink); font-weight: 600; }
+
+    .g2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
+    @media (max-width: 900px) {
+      .shell { grid-template-columns: 1fr; gap: 18px; padding-top: 16px; }
+      .rail { position: sticky; top: 0; z-index: 15; margin: 0 -20px; padding: 8px 20px; background: rgba(241,243,246,.94); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+      .rail nav { flex-direction: row; overflow-x: auto; gap: 4px; }
+      .rail a { white-space: nowrap; border-left: 0; padding: 6px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; }
+      .rail .group { display: none; }
+      header { position: static; }
+      section[id] { scroll-margin-top: 64px; }
+    }
+    @media (max-width: 760px) { .g2 { grid-template-columns: 1fr; gap: 18px; } .panel { padding: 18px; } }
+
+    /* ── Form controls ────────────────────────────────── */
+    .field-label, label.field-label { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink); margin: 14px 0 6px; }
+    .field-label:first-child { margin-top: 0; }
+    input[type="text"], input:not([type]), select { width: 100%; height: 40px; background: #fff; border: 1px solid var(--line); color: var(--ink); border-radius: 9px; padding: 0 12px; font-size: 13px; font-family: var(--mono); transition: border-color .12s, box-shadow .12s; }
+    select { font-family: var(--sans); font-size: 13.5px; }
+    input:hover, select:hover { border-color: #c3cad5; }
+    input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+    .check { display: flex; align-items: center; gap: 10px; margin: 14px 0 0; cursor: pointer; font-size: 13px; color: var(--muted); }
+    .check input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); flex: none; cursor: pointer; }
+
+    button { font-family: var(--sans); font-size: 13.5px; font-weight: 600; height: 40px; padding: 0 18px; border-radius: 9px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; transition: background .12s, border-color .12s, color .12s; }
+    button:hover:not(:disabled) { background: var(--accent-ink); border-color: var(--accent-ink); }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    button.block { width: 100%; margin-top: 16px; }
+    button.ghost { background: #fff; color: var(--accent-ink); border-color: var(--line); height: 34px; font-size: 12.5px; padding: 0 14px; }
+    button.ghost:hover:not(:disabled) { background: var(--accent-soft); border-color: #c9ceff; color: var(--accent-ink); }
+    button.sm { height: 28px; padding: 0 11px; font-size: 12px; font-weight: 500; background: var(--bg); color: var(--muted); border: 1px solid var(--line); border-radius: 999px; }
+    button.sm:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent-ink); border-color: #c9ceff; }
+    button.sm.danger { border-radius: 8px; height: 30px; background: #fff; color: var(--red); border-color: #efc4c4; font-weight: 600; }
+    button.sm.danger:hover:not(:disabled) { background: var(--red-soft); color: var(--red); border-color: #e6a3a3; }
+    .quick { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+
+    /* ── Status & verdict ─────────────────────────────── */
+    .status { font-size: 12.5px; font-family: var(--mono); margin-top: 12px; color: var(--muted); min-height: 18px; }
+    .status.ok { color: var(--green); } .status.err { color: var(--red); } .status.warn { color: var(--amber); }
+    .spin { display: inline-block; width: 11px; height: 11px; border: 2px solid #cfd5df; border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 7px; }
     @keyframes spin { to { transform: rotate(360deg); } }
-    pre { background: #0d1119; border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-family: var(--mono); font-size: 11.5px; overflow: auto; max-height: 300px; white-space: pre-wrap; word-break: break-all; margin: 10px 0 0; }
-    .verdict { margin-top: 12px; padding: 11px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; display: none; }
-    .verdict.show { display: block; }
-    .verdict.pass { background: rgba(77,208,122,.1); border: 1px solid var(--green); color: var(--green); }
-    .verdict.fail { background: rgba(255,91,91,.1); border: 1px solid var(--red); color: var(--red); }
-    table.cookies { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-top: 10px; }
-    table.cookies th, table.cookies td { border: 1px solid var(--border); padding: 5px 8px; text-align: left; font-family: var(--mono); word-break: break-all; }
-    table.cookies th { color: var(--muted); }
-    .hl { color: var(--green); font-weight: 700; }
-    .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; border: 1px solid var(--border); }
-    .tag.live { color: var(--green); border-color: var(--green); }
-    footer { text-align: center; color: var(--muted); font-size: 12px; padding: 18px; border-top: 1px solid var(--border); }
+
+    .verdict { display: none; margin: 0 0 12px; padding: 11px 14px 11px 12px; border-radius: 10px; font-size: 13px; font-weight: 500; line-height: 1.5; gap: 10px; align-items: flex-start; }
+    .verdict.show { display: flex; }
+    .verdict.show::before { flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: #fff; margin-top: 1px; }
+    .verdict.pass { background: var(--green-soft); color: #0b5f43; }
+    .verdict.pass::before { content: "✓"; background: var(--green); }
+    .verdict.fail { background: var(--red-soft); color: #8f2626; }
+    .verdict.fail::before { content: "✕"; background: var(--red); }
+    .verdict.warn { background: var(--amber-soft); color: #6f4a05; }
+    .verdict.warn::before { content: "!"; background: var(--amber); }
+    #wafVerdict.show, #srcVerdict.show { margin: 14px 0 0; }
+
+    /* ── Output (code) ────────────────────────────────── */
+    pre { background: var(--code-bg); color: var(--code-ink); border-radius: 10px; padding: 14px 16px; font-family: var(--mono); font-size: 12px; line-height: 1.6; overflow: auto; max-height: 280px; white-space: pre-wrap; word-break: break-all; margin: 0; }
+    .panel > pre { margin-top: 18px; }
+    .out-label { font-size: 12.5px; font-weight: 600; margin: 0 0 6px; }
+    .out-label + pre { margin-top: 0; }
+    pre + .out-label { margin-top: 14px; }
+
+    /* ── Cookie table ─────────────────────────────────── */
+    #cookieSummary { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 26px; }
+    table.t { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 12px; }
+    table.t th { text-align: left; font-weight: 600; font-size: 12px; color: var(--muted); padding: 7px 10px; background: var(--bg); }
+    table.t th:first-child { border-radius: 8px 0 0 8px; } table.t th:last-child { border-radius: 0 8px 8px 0; }
+    table.t td { text-align: left; font-family: var(--mono); padding: 8px 10px; border-bottom: 1px solid var(--line-soft); word-break: break-all; vertical-align: top; }
+    table.t td:first-child { white-space: nowrap; }
+    .hl { color: var(--accent-ink); font-weight: 600; }
+
+    /* ── Sessions ─────────────────────────────────────── */
+    .session-list { display: flex; flex-direction: column; gap: 10px; }
+    .empty { font-size: 13px; color: var(--muted); padding: 22px; text-align: center; border: 1px dashed var(--line); border-radius: 10px; }
+    .session-card { background: #fff; border: 1px solid var(--line); border-left: 3px solid var(--green); border-radius: 10px; padding: 12px 14px 12px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .session-card .origin { font-family: var(--mono); font-size: 13.5px; font-weight: 600; color: var(--ink); word-break: break-all; }
+    .session-card .meta { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 3px; }
+    .session-card .meta span { font-family: var(--mono); }
+    .session-card .side { display: flex; align-items: center; gap: 12px; }
+    .session-card .timer { font-size: 12px; font-family: var(--mono); font-weight: 500; padding: 3px 9px; border-radius: 999px; }
+    .session-card .timer.ok { color: var(--green); background: var(--green-soft); }
+    .session-card .timer.warn { color: var(--amber); background: var(--amber-soft); }
+
+    /* ── Footer ───────────────────────────────────────── */
+    footer { max-width: 1180px; margin: 0 auto; padding: 8px 20px 36px; color: var(--muted); font-size: 12.5px; }
+    footer b { color: var(--ink); font-weight: 600; font-family: var(--mono); font-weight: 500; }
   </style>
 </head>
 <body>
   <header>
-    <span class="logo">☁️ CF Clearance API</span>
-    <span class="pill" id="apiBase">—</span>
-    <span class="pill" id="poolBadge">browser: idle</span>
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7.5 3v5.5c0 4.6-3.1 8-7.5 9.5-4.4-1.5-7.5-4.9-7.5-9.5V6L12 3z"/><path d="M8.7 12.2l2.5 2.5 4.3-4.6"/></svg>
+      </span>
+      <span class="brand-name">CF Clearance API<span class="brand-sub">Test console</span></span>
+    </div>
+    <span class="pill" id="apiBadge">—</span>
+    <span class="pill" id="browserBadge">browser: idle</span>
+    <span class="pill" id="sessionBadge">sessions: 0</span>
   </header>
 
-  <main>
+  <div class="shell">
+    <aside class="rail">
+      <nav aria-label="Bagian halaman">
+        <a href="#waf">WAF Session</a>
+        <a href="#cache">Session Cache</a>
+        <a href="#fetch">Fetch</a>
+        <a href="#source">Page Source</a>
+        <span class="group">Server</span>
+        <a href="#pool">Browser Pool</a>
+        <a href="#health">Health</a>
+      </nav>
+    </aside>
 
-    <!-- WAF SESSION -->
-    <section class="card">
-      <h2>1 · WAF Session</h2>
-      <p class="desc">
-        Browser Chromium nyata buka URL, bypass challenge Cloudflare di VPS ini, lalu return
-        <code>cookies</code> + <code>headers</code> yang sudah terikat ke IP server ini.
-        Gunakan hasilnya di panel <b>Fetch</b> untuk request lanjutan tanpa perlu browser lagi.
-      </p>
-      <div class="grid2">
-        <div>
-          <label for="wafUrl">Target URL</label>
-          <input id="wafUrl" value="https://nopecha.com/demo/cloudflare" spellcheck="false" />
-          <div class="quick">
-            <button class="sm" onclick="$('wafUrl').value='https://nopecha.com/demo/cloudflare'">nopecha</button>
-            <button class="sm" onclick="$('wafUrl').value='https://01.apkomik.com/manga/'">apkomik</button>
+    <main>
+
+      <!-- ══ WAF SESSION ══════════════════════════════════════════════════════ -->
+      <section class="panel" id="waf">
+        <div class="panel-head">
+          <div>
+            <h2 class="card-title"><span class="step">1</span>WAF Session</h2>
+            <p class="card-desc">
+              Bypass Cloudflare di VPS ini, dapat <code>cf_clearance</code> + headers.
+              <b>Session di-cache otomatis per domain</b> — request berikutnya ke domain yang sama langsung pakai cache,
+              tidak spawn browser lagi. Session valid <b>90 menit</b>.
+            </p>
           </div>
-          <button id="wafBtn">🔑 Get WAF Session</button>
-          <div class="status" id="wafStatus">Idle.</div>
-          <div class="verdict" id="wafVerdict"></div>
         </div>
-        <div>
-          <label>Session Cookies</label>
-          <div id="cookieSummary" style="font-size:12px;color:var(--muted);font-family:var(--mono);margin-top:4px">—</div>
-          <table class="cookies" id="cookieTable" style="display:none">
-            <thead><tr><th>Name</th><th>Domain</th><th>Value</th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </div>
-      <pre id="wafResult">// response dari POST /api/waf-session</pre>
-    </section>
-
-    <!-- FETCH -->
-    <section class="card">
-      <h2>2 · Fetch (CycleTLS)</h2>
-      <p class="desc">
-        Request lanjutan ke URL target menggunakan cookies dari step 1 + TLS fingerprint Chrome via <code>cycletls</code>.
-        Karena IP sama dan fingerprint cocok, Cloudflare tidak challenge lagi.
-      </p>
-      <div class="grid2">
-        <div>
-          <label for="fetchUrl">URL</label>
-          <input id="fetchUrl" spellcheck="false" placeholder="https://01.apkomik.com/manga/list-mode" />
-          <label for="fetchMethod">Method</label>
-          <select id="fetchMethod">
-            <option value="get">GET</option>
-            <option value="post">POST</option>
-          </select>
-          <button id="fetchBtn" class="ghost" disabled>🚀 Fetch dengan Session</button>
-          <div class="status" id="fetchStatus">Tunggu WAF session dulu.</div>
-        </div>
-        <div>
-          <div class="verdict" id="fetchVerdict"></div>
-          <pre id="fetchResult">// response dari POST /api/fetch</pre>
-        </div>
-      </div>
-    </section>
-
-    <!-- SOURCE -->
-    <section class="card">
-      <h2>3 · Page Source</h2>
-      <p class="desc">
-        Bypass + ambil HTML halaman sekaligus. Chromium buka URL, bypass challenge,
-        langsung return konten HTML. Cocok kalau cuma butuh HTML sekali, tidak butuh session.
-      </p>
-      <div class="grid2">
-        <div>
-          <label for="srcUrl">Target URL</label>
-          <input id="srcUrl" value="https://nopecha.com/demo/cloudflare" spellcheck="false" />
-          <div class="quick">
-            <button class="sm" onclick="$('srcUrl').value='https://nopecha.com/demo/cloudflare'">nopecha</button>
-            <button class="sm" onclick="$('srcUrl').value='https://01.apkomik.com/manga/'">apkomik</button>
+        <div class="g2">
+          <div>
+            <label class="field-label" for="wafUrl">Target URL</label>
+            <input id="wafUrl" value="https://01.apkomik.com/manga/" spellcheck="false" />
+            <div class="quick">
+              <button class="sm" onclick="set('wafUrl','https://01.apkomik.com/manga/')">apkomik</button>
+              <button class="sm" onclick="set('wafUrl','https://nopecha.com/demo/cloudflare')">nopecha</button>
+            </div>
+            <label class="check" for="wafForce">
+              <input type="checkbox" id="wafForce" />
+              <span>Force bypass (abaikan cache)</span>
+            </label>
+            <button class="block" id="wafBtn">Get WAF Session</button>
+            <div class="status" id="wafStatus">Idle.</div>
           </div>
-          <button id="srcBtn">📄 Get Page Source</button>
-          <div class="status" id="srcStatus">Idle.</div>
-          <div class="verdict" id="srcVerdict"></div>
+          <div>
+            <span class="field-label">Cookies yang didapat</span>
+            <div id="cookieSummary">—</div>
+            <table class="t" id="cookieTable" style="display:none">
+              <thead><tr><th>Name</th><th>Domain</th><th>Value</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
         </div>
-        <div>
-          <pre id="srcMeta">// meta</pre>
-          <label>HTML Preview (500 char)</label>
-          <pre id="srcHtml" style="max-height:200px">// HTML</pre>
-        </div>
-      </div>
-    </section>
+        <div class="verdict" id="wafVerdict"></div>
+        <pre id="wafResult">// response dari POST /api/waf-session</pre>
+      </section>
 
-    <!-- STATUS -->
-    <section class="card">
-      <h2>Browser Pool & Health</h2>
-      <div class="grid2">
-        <div>
+      <!-- ══ ACTIVE SESSIONS ═════════════════════════════════════════════════ -->
+      <section class="panel" id="cache">
+        <div class="panel-head">
+          <div>
+            <h2 class="card-title">Session Cache</h2>
+            <p class="card-desc">Session aktif per domain. Klik <b>Invalidate</b> untuk hapus paksa (simulasi session expired).</p>
+          </div>
+          <button class="ghost" id="refreshSessionsBtn">Refresh</button>
+        </div>
+        <div id="sessionList" class="session-list">
+          <div class="empty">Belum ada session. Jalankan WAF Session dulu.</div>
+        </div>
+      </section>
+
+      <!-- ══ FETCH ════════════════════════════════════════════════════════════ -->
+      <section class="panel" id="fetch">
+        <div class="panel-head">
+          <div>
+            <h2 class="card-title"><span class="step">2</span>Fetch (Auto Session + CycleTLS)</h2>
+            <p class="card-desc">
+              Kirim request ke URL target. <b>autoSession: on</b> → ambil session dari cache otomatis.
+              Kalau dapat <b>403</b>, session di-invalidate dan bypass ulang otomatis, lalu retry.
+              Tidak perlu kirim cookies manual.
+            </p>
+          </div>
+        </div>
+        <div class="g2">
+          <div>
+            <label class="field-label" for="fetchUrl">URL</label>
+            <input id="fetchUrl" value="https://01.apkomik.com/manga/?order=update&page=1" spellcheck="false" />
+            <label class="field-label" for="fetchMethod">Method</label>
+            <select id="fetchMethod">
+              <option value="get">GET</option>
+              <option value="post">POST</option>
+            </select>
+            <label class="check" for="fetchAutoSession">
+              <input type="checkbox" id="fetchAutoSession" checked />
+              <span>autoSession (pakai cache otomatis)</span>
+            </label>
+            <button class="block" id="fetchBtn">Fetch</button>
+            <div class="status" id="fetchStatus">Idle.</div>
+          </div>
+          <div>
+            <div class="verdict" id="fetchVerdict"></div>
+            <pre id="fetchResult">// response dari POST /api/fetch</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ SOURCE ═══════════════════════════════════════════════════════════ -->
+      <section class="panel" id="source">
+        <div class="panel-head">
+          <div>
+            <h2 class="card-title"><span class="step">3</span>Page Source</h2>
+            <p class="card-desc">Bypass + ambil HTML dalam satu call. Cocok untuk scraping sekali pakai.</p>
+          </div>
+        </div>
+        <div class="g2">
+          <div>
+            <label class="field-label" for="srcUrl">Target URL</label>
+            <input id="srcUrl" value="https://01.apkomik.com/manga/" spellcheck="false" />
+            <div class="quick">
+              <button class="sm" onclick="set('srcUrl','https://01.apkomik.com/manga/')">apkomik</button>
+              <button class="sm" onclick="set('srcUrl','https://nopecha.com/demo/cloudflare')">nopecha</button>
+            </div>
+            <button class="block" id="srcBtn">Get Page Source</button>
+            <div class="status" id="srcStatus">Idle.</div>
+            <div class="verdict" id="srcVerdict"></div>
+          </div>
+          <div>
+            <pre id="srcMeta">// meta</pre>
+            <div class="out-label" style="margin-top:14px">HTML Preview (500 char)</div>
+            <pre id="srcHtml" style="max-height:160px">// HTML</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ STATUS / HEALTH ══════════════════════════════════════════════════ -->
+      <div class="g2">
+        <section class="panel" id="pool">
+          <div class="panel-head" style="margin-bottom:0">
+            <h2 class="card-title">Browser Pool</h2>
+            <button class="ghost" id="statusBtn">Refresh Status</button>
+          </div>
           <pre id="statusResult">// GET /api/status</pre>
-          <button class="ghost" id="statusBtn" style="margin-top:10px">↻ Refresh Status</button>
-        </div>
-        <div>
+        </section>
+        <section class="panel" id="health">
+          <div class="panel-head" style="margin-bottom:0">
+            <h2 class="card-title">Health</h2>
+            <button class="ghost" id="healthBtn">Refresh Health</button>
+          </div>
           <pre id="healthResult">// GET /api/health</pre>
-          <button class="ghost" id="healthBtn" style="margin-top:10px">↻ Refresh Health</button>
-        </div>
+        </section>
       </div>
-    </section>
 
-  </main>
+    </main>
+  </div>
 
-  <footer>CF Clearance API · puppeteer-real-browser + CycleTLS · <b>solver.dhiksn.my.id</b></footer>
+  <footer>CF Clearance API — puppeteer-real-browser + CycleTLS — <b>solver.dhiksn.my.id</b></footer>
 
   <script>
     const $ = id => document.getElementById(id);
     const API = window.location.origin;
-    $('apiBase').textContent = API;
+    $('apiBadge').textContent = API;
 
-    let session = null; // { cookies, headers, userAgent, url }
+    function set(id, v) { $(id).value = v; }
 
     function setStatus(id, text, cls) {
       $(id).className = 'status' + (cls ? ' ' + cls : '');
       $(id).innerHTML = text;
     }
     function showJson(id, data) { $(id).textContent = JSON.stringify(data, null, 2); }
+    function setVerdict(id, pass, text) {
+      const v = $(id);
+      v.className = 'verdict show ' + (pass === null ? 'warn' : pass ? 'pass' : 'fail');
+      v.textContent = text;
+    }
 
     async function apiFetch(path, options = {}) {
       const res = await fetch(API + path, {
@@ -185,59 +350,100 @@
       return body;
     }
 
-    // Pool badge refresh
-    const refreshPool = async () => {
+    // ── Pool & session badge refresh ─────────────────────────────────────
+    const refreshBadges = async () => {
       try {
         const r = await apiFetch('/api/status');
         const s = r.data;
-        $('poolBadge').textContent = `browser: ${s.browserReady ? '✅' : '⏳'} · contexts: ${s.active}/${s.max}`;
-      } catch { $('poolBadge').textContent = 'status error'; }
+        $('browserBadge').className = 'pill' + (s.browser.browserReady ? ' live' : '');
+        $('browserBadge').textContent = `browser: ${s.browser.browserReady ? 'ready' : 'starting'} ${s.browser.active}/${s.browser.max}`;
+        $('sessionBadge').className = 'pill' + (s.sessions.length > 0 ? ' live' : '');
+        $('sessionBadge').textContent = `sessions: ${s.sessions.length}`;
+        renderSessions(s.sessions);
+      } catch { /* silent */ }
     };
-    refreshPool();
-    setInterval(refreshPool, 10000);
+    refreshBadges();
+    setInterval(refreshBadges, 8000);
 
-    // ── WAF SESSION ─────────────────────────────────────────────
+    // ── Session list ──────────────────────────────────────────────────────
+    function renderSessions(sessions) {
+      const el = $('sessionList');
+      if (!sessions.length) {
+        el.innerHTML = '<div class="empty">Tidak ada session aktif.</div>';
+        return;
+      }
+      el.innerHTML = sessions.map(s => {
+        const mins = Math.round(s.remainingMs / 60000);
+        const timerCls = mins > 20 ? 'ok' : 'warn';
+        return `<div class="session-card">
+          <div>
+            <div class="origin">${s.origin}</div>
+            <div class="meta"><span>cached ${s.cachedAt.slice(11,19)}</span><span>${s.cookieCount} cookies</span><span>cf_clearance ${s.hasCfClearance ? 'ada' : 'tidak ada'}</span></div>
+          </div>
+          <div class="side">
+            <span class="timer ${timerCls}">${mins}m left</span>
+            <button class="sm danger" onclick="invalidateOrigin('${s.origin}')">Invalidate</button>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    async function invalidateOrigin(origin) {
+      try {
+        await apiFetch('/api/session', { method: 'DELETE', body: JSON.stringify({ url: origin }) });
+        await refreshBadges();
+      } catch (err) { alert('Gagal invalidate: ' + (err?.error?.message || err)); }
+    }
+
+    $('refreshSessionsBtn').addEventListener('click', refreshBadges);
+
+    // ── WAF SESSION ───────────────────────────────────────────────────────
     $('wafBtn').addEventListener('click', async () => {
       const url = $('wafUrl').value.trim();
+      const force = $('wafForce').checked;
       if (!url) return setStatus('wafStatus', 'URL kosong.', 'err');
+
       $('wafBtn').disabled = true;
-      $('fetchBtn').disabled = true;
       $('wafVerdict').className = 'verdict';
       $('wafResult').textContent = '// menunggu…';
-      setStatus('wafStatus', '<span class="spinner"></span>Browser buka halaman, bypass challenge… (20–60 detik)');
+      setStatus('wafStatus', force
+        ? '<span class="spin"></span>Force bypass (abaikan cache)…'
+        : '<span class="spin"></span>Cek cache dulu, kalau miss → browser bypass…');
+
       const t0 = Date.now();
       try {
-        const body = await apiFetch('/api/waf-session', { method: 'POST', body: JSON.stringify({ url }) });
-        const d = body.data;
+        const r = await apiFetch('/api/waf-session', {
+          method: 'POST',
+          body: JSON.stringify({ url, force })
+        });
+        const d = r.data;
         const secs = ((Date.now() - t0) / 1000).toFixed(1);
+        const fromCache = d.fromCache === true;
         const hasCf = d.cookies?.some(c => c.name === 'cf_clearance');
+
         showJson('wafResult', d);
-
-        const v = $('wafVerdict');
-        v.className = 'verdict show ' + (hasCf ? 'pass' : 'fail');
-        v.textContent = hasCf
-          ? `✅ cf_clearance didapat! ${d.cookies.length} cookies, ${(d.solveTimeMs/1000).toFixed(1)}s`
-          : `⚠️ Bypass selesai tapi tidak ada cf_clearance (${d.title}) — site mungkin tidak butuh WAF.`;
-        setStatus('wafStatus', `✅ Selesai ${secs}s`, 'ok');
-
-        session = { url, cookies: d.cookies, headers: d.headers, userAgent: d.userAgent };
+        setVerdict('wafVerdict', hasCf,
+          hasCf
+            ? `${fromCache ? '(dari cache)' : '(bypass baru)'} cf_clearance didapat! ${d.cookies?.length} cookies · ${(d.solveTimeMs/1000).toFixed(1)}s`
+            : `Bypass selesai tapi tidak ada cf_clearance`
+        );
+        setStatus('wafStatus',
+          fromCache ? `Cache hit — ${secs}s` : `Bypass selesai — ${secs}s`,
+          'ok'
+        );
         renderCookies(d.cookies);
-        $('fetchUrl').value = url;
-        $('fetchBtn').disabled = false;
-        setStatus('fetchStatus', 'Session siap — klik Fetch.');
-        refreshPool();
+        await refreshBadges();
       } catch (err) {
-        setStatus('wafStatus', '❌ ' + (err?.error?.message || 'Gagal'), 'err');
+        setStatus('wafStatus', err?.error?.message || 'Gagal', 'err');
         showJson('wafResult', err);
       }
       $('wafBtn').disabled = false;
     });
 
     function renderCookies(cookies) {
-      if (!cookies?.length) { $('cookieSummary').textContent = 'tidak ada cookie'; return; }
+      if (!cookies?.length) { $('cookieSummary').textContent = '—'; return; }
       const hasCf = cookies.some(c => c.name === 'cf_clearance');
-      $('cookieSummary').innerHTML =
-        `${cookies.length} cookies · cf_clearance: <span class="tag ${hasCf ? 'live' : ''}">${hasCf ? '✅ ada' : '❌ tidak ada'}</span>`;
+      $('cookieSummary').innerHTML = `${cookies.length} cookies · cf_clearance: <span class="pill ${hasCf?'live':'warn'}">${hasCf?'ada':'tidak ada'}</span>`;
       const tbody = $('cookieTable').querySelector('tbody');
       tbody.innerHTML = '';
       cookies.forEach(c => {
@@ -249,83 +455,83 @@
       $('cookieTable').style.display = 'table';
     }
 
-    // ── FETCH ────────────────────────────────────────────────────
+    // ── FETCH ─────────────────────────────────────────────────────────────
     $('fetchBtn').addEventListener('click', async () => {
-      if (!session) return;
       const url = $('fetchUrl').value.trim();
+      const autoSession = $('fetchAutoSession').checked;
       if (!url) return setStatus('fetchStatus', 'URL kosong.', 'err');
+
       $('fetchBtn').disabled = true;
       $('fetchVerdict').className = 'verdict';
       $('fetchResult').textContent = '// menunggu…';
-      setStatus('fetchStatus', '<span class="spinner"></span>Fetching via CycleTLS…');
+      setStatus('fetchStatus', '<span class="spin"></span>Fetching' + (autoSession ? ' (auto session)' : '') + '…');
+
       try {
-        const body = await apiFetch('/api/fetch', {
+        const r = await apiFetch('/api/fetch', {
           method: 'POST',
-          body: JSON.stringify({
-            url,
-            cookies: session.cookies,
-            headers: session.headers,
-            userAgent: session.userAgent,
-            method: $('fetchMethod').value,
-          })
+          body: JSON.stringify({ url, method: $('fetchMethod').value, autoSession })
         });
-        const d = body.data;
+        const d = r.data;
         const isChallenge = typeof d.body === 'string' && /just a moment|cf_chl_opt/i.test(d.body);
+
         showJson('fetchResult', {
           status: d.status,
           challengeDetected: isChallenge,
           bodyLength: typeof d.body === 'string' ? d.body.length : 0,
-          bodyPreview: typeof d.body === 'string' ? d.body.slice(0, 600) : d.body,
+          bodyPreview: typeof d.body === 'string' ? d.body.slice(0, 500) : d.body,
         });
-        const v = $('fetchVerdict');
-        v.className = 'verdict show ' + (!isChallenge && d.status === 200 ? 'pass' : 'fail');
-        v.textContent = !isChallenge && d.status === 200
-          ? `✅ HTTP ${d.status} — konten asli diterima tanpa challenge!`
-          : `❌ HTTP ${d.status}${isChallenge ? ' — challenge page terdeteksi' : ''}`;
-        setStatus('fetchStatus', `HTTP ${d.status}`, !isChallenge && d.status === 200 ? 'ok' : 'err');
+
+        const ok = !isChallenge && d.status === 200;
+        setVerdict('fetchVerdict', ok,
+          ok ? `HTTP ${d.status} — konten asli diterima!`
+             : `HTTP ${d.status}${isChallenge ? ' — challenge page' : ''}`
+        );
+        setStatus('fetchStatus', `HTTP ${d.status}`, ok ? 'ok' : 'err');
+        await refreshBadges();
       } catch (err) {
-        setStatus('fetchStatus', '❌ ' + (err?.error?.message || 'Gagal'), 'err');
+        setStatus('fetchStatus', err?.error?.message || 'Gagal', 'err');
         showJson('fetchResult', err);
       }
       $('fetchBtn').disabled = false;
     });
 
-    // ── SOURCE ───────────────────────────────────────────────────
+    // ── SOURCE ────────────────────────────────────────────────────────────
     $('srcBtn').addEventListener('click', async () => {
       const url = $('srcUrl').value.trim();
       if (!url) return setStatus('srcStatus', 'URL kosong.', 'err');
+
       $('srcBtn').disabled = true;
       $('srcVerdict').className = 'verdict';
       $('srcMeta').textContent = '// menunggu…';
       $('srcHtml').textContent = '// menunggu…';
-      setStatus('srcStatus', '<span class="spinner"></span>Browser buka halaman, bypass, ambil HTML… (20–60 detik)');
+      setStatus('srcStatus', '<span class="spin"></span>Browser bypass + ambil HTML…');
+
       const t0 = Date.now();
       try {
-        const body = await apiFetch('/api/source', { method: 'POST', body: JSON.stringify({ url }) });
-        const d = body.data;
+        const r = await apiFetch('/api/source', { method: 'POST', body: JSON.stringify({ url }) });
+        const d = r.data;
         const html = d.html || '';
         const isChallenge = /just a moment|cf_chl_opt/i.test(html);
         const secs = ((Date.now() - t0) / 1000).toFixed(1);
+
         showJson('srcMeta', { title: d.title, solveTimeMs: d.solveTimeMs, htmlLength: html.length, cookies: d.cookies?.length });
         $('srcHtml').textContent = html.slice(0, 500) + (html.length > 500 ? '\n…' : '');
-        const v = $('srcVerdict');
-        v.className = 'verdict show ' + (isChallenge ? 'fail' : 'pass');
-        v.textContent = isChallenge
-          ? '❌ Solver balikin halaman challenge.'
-          : `✅ Konten asli diterima — "${d.title}" (${html.length} bytes, ${(d.solveTimeMs/1000).toFixed(1)}s)`;
-        setStatus('srcStatus', `✅ Selesai ${secs}s`, 'ok');
-        refreshPool();
+        setVerdict('srcVerdict', !isChallenge,
+          isChallenge ? 'Solver balikin halaman challenge.'
+                      : `"${d.title}" — ${html.length} bytes, ${(d.solveTimeMs/1000).toFixed(1)}s`
+        );
+        setStatus('srcStatus', `Selesai ${secs}s`, 'ok');
+        await refreshBadges();
       } catch (err) {
-        setStatus('srcStatus', '❌ ' + (err?.error?.message || 'Gagal'), 'err');
+        setStatus('srcStatus', err?.error?.message || 'Gagal', 'err');
         showJson('srcMeta', err);
-        $('srcHtml').textContent = '//error';
       }
       $('srcBtn').disabled = false;
     });
 
-    // ── STATUS / HEALTH ──────────────────────────────────────────
+    // ── STATUS / HEALTH ───────────────────────────────────────────────────
     $('statusBtn').addEventListener('click', async () => {
-      try { const r = await apiFetch('/api/status'); showJson('statusResult', r.data); refreshPool(); }
+      try { const r = await apiFetch('/api/status'); showJson('statusResult', r.data); await refreshBadges(); }
       catch (err) { showJson('statusResult', err); }
     });
     $('healthBtn').addEventListener('click', async () => {
@@ -333,7 +539,7 @@
       catch (err) { showJson('healthResult', err); }
     });
 
-    // Auto-load on open
+    // Auto-load
     apiFetch('/api/status').then(r => showJson('statusResult', r.data)).catch(() => {});
     apiFetch('/api/health').then(r => showJson('healthResult', r.data)).catch(() => {});
   </script>

@@ -14,7 +14,7 @@ app.use(express.static('public'));
 app.use(
   cors({
     origin: env.corsOrigin === '*' ? '*' : env.corsOrigin.split(',').map((o) => o.trim()),
-    methods: ['GET', 'POST'],
+    methods: ['GET', 'POST', 'DELETE'],
   })
 );
 app.use(express.json());
