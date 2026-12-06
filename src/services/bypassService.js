@@ -30,20 +30,16 @@ const waitForBypass = async (page, timeoutMs) => {
     await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
 
     try {
-      const cookies = await page.cookies();
-      if (cookies.some((c) => c.name === 'cf_clearance')) {
-        logger.info('cf_clearance cookie detected — challenge cleared');
+      const [cookies, title] = await Promise.all([
+        page.cookies(),
+        page.title().catch(() => ''),
+      ]);
+      const hasCf = cookies.some((c) => c.name === 'cf_clearance');
+      if (!isChallengeTitle(title) && (hasCf || title)) {
+        logger.info(hasCf ? 'cf_clearance cookie detected — challenge cleared' : 'Challenge title cleared', { title });
         return { cleared: true };
       }
     } catch { /* page navigating, skip */ }
-
-    try {
-      const title = await page.title();
-      if (!isChallengeTitle(title)) {
-        logger.info('Challenge title cleared', { title });
-        return { cleared: true };
-      }
-    } catch { /* skip */ }
   }
 
   // Last check
@@ -86,6 +82,14 @@ export const getWafSession = async (url, { timeoutMs = DEFAULT_TIMEOUT_MS, force
         capturedHeaders = request.headers;
       }
     });
+
+    // Hapus cookie lama khusus untuk target URL sebelum navigasi,
+    // agar waitForBypass tidak mendeteksi cf_clearance lama yang sudah expired/invalid.
+    const oldCookies = await page.cookies(url).catch(() => []);
+    if (oldCookies.length > 0) {
+      await page.deleteCookie(...oldCookies).catch(() => {});
+      logger.info('Cleared old browser cookies for target', { url, count: oldCookies.length });
+    }
 
     logger.info('Navigating to target', { url });
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
