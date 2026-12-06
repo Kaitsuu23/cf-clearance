@@ -112,6 +112,11 @@ export const listSessions = () => {
   for (const [origin, entry] of store.entries()) {
     if (now > entry.expiresAt) {
       store.delete(origin);
+      logger.info('Session expired, removed from cache', {
+        sessionId: entry.sessionId,
+        origin,
+        source: 'listSessions',
+      });
       continue;
     }
     result.push({
