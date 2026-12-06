@@ -18,6 +18,7 @@
  *   - single-process dihapus — tidak stabil di Linux multi-core
  */
 import { connect } from 'puppeteer-real-browser';
+import puppeteer from 'puppeteer';
 import { env } from '../config/env.js';
 import { logger } from './logger.js';
 
@@ -41,7 +42,8 @@ const CHROME_ARGS = [
 ];
 
 const launchBrowser = async () => {
-  logger.info('Launching browser instance...', { platform: process.platform });
+  const chromePath = process.env.CHROME_PATH || await puppeteer.executablePath();
+  logger.info('Launching browser instance...', { platform: process.platform, chromePath });
 
   const { browser } = await connect({
     headless: false,        // WAJIB false — CF deteksi headless:true
@@ -49,7 +51,9 @@ const launchBrowser = async () => {
     disableXvfb: !isLinux,  // Linux: xvfb aktif; Windows/Mac: tidak ada xvfb
     ignoreAllFlags: false,
     args: CHROME_ARGS,
-    customConfig: {},
+    customConfig: {
+      chromePath,
+    },
     connectOption: {
       defaultViewport: { width: 1280, height: 720 },
     },
