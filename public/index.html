@@ -373,15 +373,19 @@
         return;
       }
       el.innerHTML = sessions.map(s => {
-        const mins = Math.round(s.remainingMs / 60000);
-        const timerCls = mins > 20 ? 'ok' : 'warn';
+        const ms = s.remainingMs;
+        const days  = Math.floor(ms / 86400000);
+        const hours = Math.floor((ms % 86400000) / 3600000);
+        const mins  = Math.floor((ms % 3600000) / 60000);
+        const label = days > 0 ? `${days}d ${hours}h` : hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
+        const timerCls = ms > 20 * 60 * 1000 ? 'ok' : 'warn';
         return `<div class="session-card">
           <div>
             <div class="origin">${s.origin}</div>
             <div class="meta"><span>cached ${s.cachedAt.slice(11,19)}</span><span>${s.cookieCount} cookies</span><span>cf_clearance ${s.hasCfClearance ? 'ada' : 'tidak ada'}</span></div>
           </div>
           <div class="side">
-            <span class="timer ${timerCls}">${mins}m left</span>
+            <span class="timer ${timerCls}">${label} left</span>
             <button class="sm danger" onclick="invalidateOrigin('${s.origin}')">Invalidate</button>
           </div>
         </div>`;

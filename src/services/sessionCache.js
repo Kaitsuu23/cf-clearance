@@ -31,15 +31,15 @@ export const setSession = (url, session) => {
   let expiresAt = now + env.sessionTtlMs;
   const cfCookie = session.cookies?.find((c) => c.name === 'cf_clearance');
   if (cfCookie?.expires && cfCookie.expires > 0) {
-    // expires dari puppeteer dalam detik (Unix timestamp)
+    // expires dari puppeteer dalam detik (Unix timestamp float)
     const cookieExpiresMs = cfCookie.expires * 1000;
-    // Kurangi 60 detik buffer agar tidak kirim cookie yang sudah hampir expired
-    expiresAt = cookieExpiresMs - 60_000;
-    if (expiresAt <= now) {
-      // Cookie sudah expired atau hampir expired — jangan cache
+    // Cap maksimal 24 jam — site kadang set expires sangat jauh (tahunan)
+    const maxTtlMs = Math.min(cookieExpiresMs - now - 60_000, 24 * 60 * 60 * 1000);
+    if (maxTtlMs <= 0) {
       logger.warn('cf_clearance cookie already expired or expiring soon, not caching', { origin });
       return null;
     }
+    expiresAt = now + maxTtlMs;
   }
 
   const entry = {
