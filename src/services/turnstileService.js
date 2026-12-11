@@ -314,24 +314,50 @@ export const solveTurnstileMax = async (url, { timeoutMs = TURNSTILE_TIMEOUT_MS 
     // Tunggu widget Turnstile muncul di DOM
     logger.info('Turnstile-max: waiting for Turnstile widget...');
 
-    // Debug: tunggu 5 detik lalu dump semua iframe src dan network requests
-    await new Promise((r) => setTimeout(r, 5000));
+    // CF script ada (render=explicit) tapi window.turnstile butuh waktu load
+    // Tunggu window.turnstile tersedia DULU, baru intercept + tunggu render dipanggil
+    const tsScriptReady = await page.waitForFunction(
+      () => typeof window.turnstile !== 'undefined',
+      { timeout: 20000, polling: 300 }
+    ).then(() => true).catch(() => false);
 
-    const domDebug = await page.evaluate(() => {
-      const iframes = Array.from(document.querySelectorAll('iframe')).map(el => el.src || el.id || '(no src)');
-      const cfDivs = Array.from(document.querySelectorAll('.cf-turnstile, [data-sitekey]')).map(el => el.outerHTML.slice(0, 100));
-      const scripts = Array.from(document.querySelectorAll('script[src*="cloudflare"], script[src*="turnstile"]')).map(el => el.src);
-      return {
-        url: location.href,
-        title: document.title,
-        iframes: iframes.slice(0, 10),
-        cfDivs,
-        cfScripts: scripts,
-        hasTurnstile: typeof window.turnstile !== 'undefined',
-        bodyLen: document.body?.innerHTML?.length || 0,
-      };
-    }).catch((e) => ({ error: e.message }));
-    logger.info('Turnstile-max: DOM debug', domDebug);
+    logger.info('Turnstile-max: window.turnstile ready', { tsScriptReady });
+
+    if (tsScriptReady) {
+      // Re-inject intercept SETELAH window.turnstile tersedia agar wrap jalan
+      await page.evaluate(INTERCEPT_JS).catch(() => {});
+
+      // Halaman call turnstile.render() secara explicit — trigger dengan re-render semua container
+      // yang ada (termasuk container yang belum di-render oleh halaman)
+      await page.evaluate((interceptJs) => {
+        // Cari semua div yang ada data-sitekey atau class cf-turnstile
+        const containers = document.querySelectorAll('.cf-turnstile, [data-sitekey]');
+        if (containers.length > 0 && window.turnstile) {
+          containers.forEach((el) => {
+            const sk = el.getAttribute('data-sitekey') || el.getAttribute('sitekey');
+            if (sk) {
+              window.__tsToken = null;
+              window.turnstile.render(el, {
+                sitekey: sk,
+                callback: (token) => { window.__tsToken = token; },
+              });
+            }
+          });
+        }
+        // Kalau halaman punya render=explicit, CF tidak auto-render
+        // Halaman harus call turnstile.ready(() => turnstile.render(...))
+        // Kita wrap ready() juga untuk capture saat itu
+        if (window.turnstile && typeof window.turnstile.ready === 'function') {
+          const origReady = window.turnstile.ready.bind(window.turnstile);
+          window.turnstile.ready = (cb) => {
+            origReady(() => {
+              eval(interceptJs); // re-inject intercept di dalam ready callback
+              if (typeof cb === 'function') cb();
+            });
+          };
+        }
+      }, INTERCEPT_JS).catch(() => {});
+    }
 
     const widgetFound = await page.waitForFunction(
       () =>
@@ -339,7 +365,7 @@ export const solveTurnstileMax = async (url, { timeoutMs = TURNSTILE_TIMEOUT_MS 
         !!document.querySelector('.cf-turnstile, [data-sitekey]') ||
         !!document.querySelector('iframe[src*="challenges.cloudflare.com"]') ||
         !!document.querySelector('iframe[src*="turnstile"]'),
-      { timeout: 20000, polling: 400 }
+      { timeout: 5000, polling: 400 }
     ).then(() => true).catch(() => false);
 
     logger.info('Turnstile-max: widget scan', { widgetFound });
@@ -351,21 +377,20 @@ export const solveTurnstileMax = async (url, { timeoutMs = TURNSTILE_TIMEOUT_MS 
     // URL contoh: .../0x4AAAAAACVC8DJ-fgqQ1BgU/auto/fbE/new/flexible?lang=auto
     const sitekeyFromDom = await page.evaluate(() => {
       const cfDiv = document.querySelector('.cf-turnstile, [data-sitekey]');
-      if (cfDiv) return cfDiv.getAttribute('data-sitekey');
+      if (cfDiv) return cfDiv.getAttribute('data-sitekey') || cfDiv.getAttribute('sitekey');
       const iframes = document.querySelectorAll('iframe');
       for (const iframe of iframes) {
         const src = iframe.src || '';
         if (!src.includes('cloudflare') && !src.includes('turnstile')) continue;
-        // Pattern: /turnstile/.../SITEKEY/...
         const skMatch = src.match(/turnstile\/[^/]+\/[^/]+\/([0-9a-zA-Z_-]{20,})\//);
         if (skMatch) return skMatch[1];
-        // Fallback: query param
         try {
           const u = new URL(src);
           return u.searchParams.get('sitekey') || u.searchParams.get('k');
         } catch { /* ignore */ }
       }
-      return null;
+      // Coba dari __tsParams yang di-capture intercept
+      return window.__tsParams?.sitekey || null;
     }).catch(() => null);
 
     logger.info('Turnstile-max: sitekey', { sitekeyFromDom });
