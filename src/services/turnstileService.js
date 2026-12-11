@@ -279,6 +279,21 @@ export const solveTurnstileMax = async (url, { timeoutMs = TURNSTILE_TIMEOUT_MS 
       await page.evaluate(INTERCEPT_JS).catch(() => {});
     }
 
+    // Tunggu widget Turnstile muncul di DOM (SPA/React perlu waktu render)
+    logger.info('Turnstile-max: waiting for Turnstile widget in DOM...');
+    const widgetFound = await page.waitForFunction(
+      () =>
+        typeof window.turnstile !== 'undefined' ||
+        !!document.querySelector('.cf-turnstile, [data-sitekey]') ||
+        !!document.querySelector('iframe[src*="challenges.cloudflare.com"]'),
+      { timeout: 20000, polling: 400 }
+    ).then(() => true).catch(() => false);
+
+    logger.info('Turnstile-max: widget scan', { widgetFound });
+
+    // Re-inject intercept setelah widget muncul
+    await page.evaluate(INTERCEPT_JS).catch(() => {});
+
     // Baca sitekey dari DOM
     const sitekeyFromDom = await page.evaluate(() =>
       document.querySelector('.cf-turnstile, [data-sitekey]')
@@ -290,11 +305,9 @@ export const solveTurnstileMax = async (url, { timeoutMs = TURNSTILE_TIMEOUT_MS 
     if (sitekeyFromDom) {
       await page.evaluate((sk) => {
         window.__tsToken = null;
-        // Kalau turnstile sudah ada di window, re-render semua widget di halaman
         if (typeof window.turnstile !== 'undefined') {
           try {
-            const widgets = document.querySelectorAll('.cf-turnstile, [data-sitekey]');
-            widgets.forEach((el) => {
+            document.querySelectorAll('.cf-turnstile, [data-sitekey]').forEach((el) => {
               window.turnstile.render(el, {
                 sitekey: sk,
                 callback: (token) => { window.__tsToken = token; },
@@ -303,10 +316,10 @@ export const solveTurnstileMax = async (url, { timeoutMs = TURNSTILE_TIMEOUT_MS 
           } catch { /* ignore */ }
         }
       }, sitekeyFromDom).catch(() => {});
-      logger.info('Turnstile-max: re-rendered widget with intercept callback', { sitekeyFromDom });
+      logger.info('Turnstile-max: re-rendered widget', { sitekeyFromDom });
+    } else {
+      logger.warn('Turnstile-max: no sitekey found in DOM, polling anyway');
     }
-
-    logger.info('Turnstile-max: polling for token', { sitekeyFromDom });
 
     const remaining = timeoutMs - (Date.now() - startedAt);
     const result = await waitForToken(page, remaining);
