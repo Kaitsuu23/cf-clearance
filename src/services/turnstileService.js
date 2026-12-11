@@ -294,7 +294,12 @@ export const solveTurnstileMax = async (url, { timeoutMs = TURNSTILE_TIMEOUT_MS 
     });
 
     logger.info('Turnstile-max: navigating to target', { url });
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+    // Pakai networkidle2 untuk SPA/React yang butuh semua JS load dulu
+    await page.goto(url, { waitUntil: 'networkidle2', timeout: timeoutMs }).catch(async () => {
+      // Fallback ke domcontentloaded kalau networkidle2 timeout
+      logger.warn('Turnstile-max: networkidle2 timeout, using domcontentloaded');
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+    });
 
     // Inject intercept JS setelah halaman load
     await page.evaluate(INTERCEPT_JS).catch(() => {});
@@ -316,6 +321,9 @@ export const solveTurnstileMax = async (url, { timeoutMs = TURNSTILE_TIMEOUT_MS 
 
     // CF script ada (render=explicit) tapi window.turnstile butuh waktu load
     // Tunggu window.turnstile tersedia DULU, baru intercept + tunggu render dipanggil
+    // Extra wait untuk React/Next.js hydration
+    await new Promise((r) => setTimeout(r, 2000));
+
     const tsScriptReady = await page.waitForFunction(
       () => typeof window.turnstile !== 'undefined',
       { timeout: 20000, polling: 300 }
