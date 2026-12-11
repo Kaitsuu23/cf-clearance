@@ -133,12 +133,12 @@ export const solveTurnstileMin = async (url, sitekey, { timeoutMs = TURNSTILE_TI
   const startedAt = Date.now();
 
   try {
-    // Navigasi ke origin — domain binding sitekey tetap valid, tapi tidak load
-    // halaman spesifik yang mungkin punya Turnstile explicit render sendiri
-    const origin = new URL(url).origin;
-    logger.info('Turnstile-min: navigating to origin', { origin, sitekey });
+    // Navigasi ke URL yang diberikan langsung (bukan strip ke origin)
+    // Sitekey di-bind ke hostname, bukan path — tapi navigasi ke halaman asli
+    // lebih aman agar resource CF lain (cookie, fingerprint) sudah ter-load
+    logger.info('Turnstile-min: navigating to url', { url, sitekey });
 
-    await page.goto(origin, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
 
     // Bypass WAF kalau kena interstitial
     const title0 = await page.title().catch(() => '');
@@ -165,17 +165,30 @@ export const solveTurnstileMin = async (url, sitekey, { timeoutMs = TURNSTILE_TI
       document.body.appendChild(div);
     });
 
-    // Load CF Turnstile script via addScriptTag
-    // addScriptTag reliable karena halaman sudah di-goto (ada network context)
-    logger.info('Turnstile-min: loading CF script via addScriptTag');
-    await page.addScriptTag({
+    // Load CF Turnstile script via addScriptTag, fallback via DOM inject kalau gagal
+    logger.info('Turnstile-min: loading CF script');
+    const addTagOk = await page.addScriptTag({
       url: 'https://challenges.cloudflare.com/turnstile/v0/api.js',
-    }).catch((e) => logger.warn('addScriptTag warning', { msg: e.message }));
+    }).then(() => true).catch(() => false);
 
-    // Tunggu window.turnstile muncul setelah CF script load
+    if (!addTagOk) {
+      // Fallback: inject via eval — buat script element manual
+      await page.evaluate(() => {
+        return new Promise((resolve) => {
+          const s = document.createElement('script');
+          s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
+          s.onload = resolve;
+          s.onerror = resolve; // lanjut meski error
+          document.head.appendChild(s);
+        });
+      }).catch(() => {});
+      logger.warn('Turnstile-min: addScriptTag failed, used DOM inject fallback');
+    }
+
+    // Tunggu window.turnstile muncul — lebih lama untuk VPS
     const tsReady = await page.waitForFunction(
       () => typeof window.turnstile !== 'undefined',
-      { timeout: 25000, polling: 300 }
+      { timeout: 30000, polling: 300 }
     ).then(() => true).catch(() => false);
 
     if (!tsReady) {
