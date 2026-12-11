@@ -155,55 +155,70 @@ export const solveTurnstileMin = async (url, sitekey, { timeoutMs = TURNSTILE_TI
     // Inject intercept script
     await page.evaluate(INTERCEPT_JS).catch(() => {});
 
-    // Tambah container widget ke body
-    await page.evaluate(() => {
-      const existing = document.getElementById('__ts_widget');
-      if (existing) existing.remove();
-      const div = document.createElement('div');
-      div.id = '__ts_widget';
-      div.style.cssText = 'position:fixed;top:10px;left:10px;z-index:99999';
-      document.body.appendChild(div);
-    });
+    // Cek dulu apakah halaman sudah punya Turnstile script/widget
+    const pageAlreadyHasTurnstile = await page.evaluate(() =>
+      typeof window.turnstile !== 'undefined' ||
+      !!document.querySelector('script[src*="turnstile"]') ||
+      !!document.querySelector('.cf-turnstile, [data-sitekey]')
+    ).catch(() => false);
 
-    // Load CF Turnstile script via addScriptTag, fallback via DOM inject kalau gagal
-    logger.info('Turnstile-min: loading CF script');
-    const addTagOk = await page.addScriptTag({
-      url: 'https://challenges.cloudflare.com/turnstile/v0/api.js',
-    }).then(() => true).catch(() => false);
+    logger.info('Turnstile-min: page scan', { pageAlreadyHasTurnstile });
 
-    if (!addTagOk) {
-      // Fallback: inject via eval — buat script element manual
+    if (pageAlreadyHasTurnstile && typeof window !== 'undefined') {
+      // Halaman sudah ada turnstile — tunggu saja token dari widget asli
+      logger.info('Turnstile-min: page has turnstile, polling native widget');
+    } else {
+      // Inject widget kita sendiri
       await page.evaluate(() => {
-        return new Promise((resolve) => {
-          const s = document.createElement('script');
-          s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
-          s.onload = resolve;
-          s.onerror = resolve; // lanjut meski error
-          document.head.appendChild(s);
-        });
-      }).catch(() => {});
-      logger.warn('Turnstile-min: addScriptTag failed, used DOM inject fallback');
-    }
+        const existing = document.getElementById('__ts_widget');
+        if (existing) existing.remove();
+        const div = document.createElement('div');
+        div.id = '__ts_widget';
+        div.style.cssText = 'position:fixed;top:10px;left:10px;z-index:99999';
+        document.body.appendChild(div);
+      });
 
-    // Tunggu window.turnstile muncul — lebih lama untuk VPS
-    const tsReady = await page.waitForFunction(
-      () => typeof window.turnstile !== 'undefined',
-      { timeout: 30000, polling: 300 }
-    ).then(() => true).catch(() => false);
+      // Load CF Turnstile script — gunakan versioned URL langsung (hindari redirect 302)
+      logger.info('Turnstile-min: loading CF script');
+      const addTagOk = await page.addScriptTag({
+        url: 'https://challenges.cloudflare.com/turnstile/v0/b/9bc446e81c12/api.js',
+      }).then(() => true).catch(() => false);
 
-    if (!tsReady) {
-      logger.warn('Turnstile-min: window.turnstile belum siap, coba render langsung');
-    }
-
-    // Render widget dengan sitekey eksplisit
-    await page.evaluate((sk) => {
-      if (typeof window.turnstile !== 'undefined' && document.getElementById('__ts_widget')) {
-        window.turnstile.render('#__ts_widget', {
-          sitekey: sk,
-          callback: (token) => { window.__tsToken = token; },
-        });
+      if (!addTagOk) {
+        // Fallback: inject via DOM eval
+        await page.evaluate(() => {
+          return new Promise((resolve) => {
+            const s = document.createElement('script');
+            s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
+            s.onload = resolve;
+            s.onerror = resolve;
+            document.head.appendChild(s);
+          });
+        }).catch(() => {});
+        logger.warn('Turnstile-min: addScriptTag failed, used DOM inject fallback');
       }
-    }, sitekey).catch(() => {});
+
+      // Tunggu window.turnstile muncul
+      const tsReady = await page.waitForFunction(
+        () => typeof window.turnstile !== 'undefined',
+        { timeout: 30000, polling: 300 }
+      ).then(() => true).catch(() => false);
+
+      if (tsReady) {
+        // Render widget kita sendiri
+        await page.evaluate((sk) => {
+          if (window.turnstile && document.getElementById('__ts_widget')) {
+            window.turnstile.render('#__ts_widget', {
+              sitekey: sk,
+              callback: (token) => { window.__tsToken = token; },
+            });
+          }
+        }, sitekey).catch(() => {});
+        logger.info('Turnstile-min: widget rendered', { sitekey });
+      } else {
+        logger.warn('Turnstile-min: window.turnstile not ready, polling anyway');
+      }
+    }
 
     logger.info('Turnstile-min: widget rendered, polling for token', { sitekey });
 
@@ -264,10 +279,32 @@ export const solveTurnstileMax = async (url, { timeoutMs = TURNSTILE_TIMEOUT_MS 
       await page.evaluate(INTERCEPT_JS).catch(() => {});
     }
 
+    // Baca sitekey dari DOM
     const sitekeyFromDom = await page.evaluate(() =>
       document.querySelector('.cf-turnstile, [data-sitekey]')
         ?.getAttribute('data-sitekey') || null
     ).catch(() => null);
+
+    // Kalau turnstile sudah ada tapi intercept kita inject telat (setelah render dipanggil),
+    // reset token dan re-render widget supaya callback kita ter-trigger
+    if (sitekeyFromDom) {
+      await page.evaluate((sk) => {
+        window.__tsToken = null;
+        // Kalau turnstile sudah ada di window, re-render semua widget di halaman
+        if (typeof window.turnstile !== 'undefined') {
+          try {
+            const widgets = document.querySelectorAll('.cf-turnstile, [data-sitekey]');
+            widgets.forEach((el) => {
+              window.turnstile.render(el, {
+                sitekey: sk,
+                callback: (token) => { window.__tsToken = token; },
+              });
+            });
+          } catch { /* ignore */ }
+        }
+      }, sitekeyFromDom).catch(() => {});
+      logger.info('Turnstile-max: re-rendered widget with intercept callback', { sitekeyFromDom });
+    }
 
     logger.info('Turnstile-max: polling for token', { sitekeyFromDom });
 
