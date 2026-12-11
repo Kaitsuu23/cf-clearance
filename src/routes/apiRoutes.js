@@ -8,21 +8,31 @@ import {
   handleWafSession,
 } from '../controllers/bypassController.js';
 import {
+  handleTurnstileMin,
+  handleTurnstileMax,
+} from '../controllers/turnstileController.js';
+import {
   validateBypassFetch,
   validateBypassRequest,
+  validateTurnstile,
+  validateTurnstileMin,
 } from '../utils/validator.js';
 import { bypassRateLimiter } from '../middlewares/rateLimiter.js';
 
 const router = Router();
 
-// Browser bypass — rate limit ketat (spawn browser, ~15-20 detik per request)
-router.post('/waf-session',  bypassRateLimiter, validateBypassRequest, handleWafSession);
-router.post('/source',       bypassRateLimiter, validateBypassRequest, handleSource);
+// WAF bypass — rate limit ketat (spawn browser)
+router.post('/waf-session',    bypassRateLimiter, validateBypassRequest,  handleWafSession);
+router.post('/source',         bypassRateLimiter, validateBypassRequest,  handleSource);
 
-// Fetch via CycleTLS — rate limit umum (ringan, pakai cache)
-router.post('/fetch',        validateBypassFetch,   handleFetch);
-router.delete('/session',    validateBypassRequest, handleInvalidateSession);
-router.get('/status',        handleStatus);
-router.get('/health',        getHealth);
+// Turnstile solver — rate limit ketat (spawn browser)
+router.post('/turnstile/min',  bypassRateLimiter, validateTurnstileMin,   handleTurnstileMin);
+router.post('/turnstile/max',  bypassRateLimiter, validateTurnstile,      handleTurnstileMax);
+
+// CycleTLS fetch — rate limit umum (ringan)
+router.post('/fetch',          validateBypassFetch,   handleFetch);
+router.delete('/session',      validateBypassRequest, handleInvalidateSession);
+router.get('/status',          handleStatus);
+router.get('/health',          getHealth);
 
 export default router;

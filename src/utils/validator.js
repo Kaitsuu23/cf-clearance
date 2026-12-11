@@ -17,6 +17,49 @@ const parseBody = (req) => {
 };
 
 /**
+ * POST /api/turnstile/min — sitekey eksplisit, minimal page
+ * POST /api/turnstile/max — full page, sitekey auto-extract
+ * Required: url. min juga butuh sitekey. Optional: timeoutMs.
+ */
+export const validateTurnstile = (req, _res, next) => {
+  try {
+    const body = parseBody(req);
+    const allowed = new Set(['url', 'sitekey', 'timeoutMs']);
+    const unknown = Object.keys(body).filter((k) => !allowed.has(k));
+    if (unknown.length > 0) {
+      throw new AppError(`Unknown field(s): ${unknown.join(', ')}`, 400, 'VALIDATION_ERROR', {
+        allowedFields: [...allowed],
+      });
+    }
+    if (!body.url || !isValidHttpUrl(body.url)) {
+      throw new AppError('"url" must be a valid http(s) URL.', 400, 'VALIDATION_ERROR', { field: 'url' });
+    }
+    if (body.timeoutMs !== undefined) {
+      const t = Number(body.timeoutMs);
+      if (!Number.isFinite(t) || t < 5000 || t > 120000) {
+        throw new AppError('"timeoutMs" must be between 5000 and 120000.', 400, 'VALIDATION_ERROR', {
+          field: 'timeoutMs',
+        });
+      }
+    }
+    req.body = body;
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+};
+
+export const validateTurnstileMin = (req, _res, next) => {
+  validateTurnstile(req, _res, (err) => {
+    if (err) return next(err);
+    if (!req.body.sitekey || typeof req.body.sitekey !== 'string' || !req.body.sitekey.trim()) {
+      return next(new AppError('"sitekey" is required for turnstile-min.', 400, 'VALIDATION_ERROR', { field: 'sitekey' }));
+    }
+    return next();
+  });
+};
+
+/**
  * POST /api/waf-session and POST /api/source
  * Required: url. Optional: timeoutMs (5000–120000), force (boolean).
  */

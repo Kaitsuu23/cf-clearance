@@ -174,6 +174,7 @@
         <a href="#cache">Session Cache</a>
         <a href="#fetch">Fetch</a>
         <a href="#source">Page Source</a>
+        <a href="#turnstile">Turnstile</a>
         <span class="group">Server</span>
         <a href="#pool">Browser Pool</a>
         <a href="#health">Health</a>
@@ -295,6 +296,54 @@
             <pre id="srcMeta">// meta</pre>
             <div class="out-label" style="margin-top:14px">HTML Preview (500 char)</div>
             <pre id="srcHtml" style="max-height:160px">// HTML</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ TURNSTILE ════════════════════════════════════════════════════════ -->
+      <section class="panel" id="turnstile">
+        <div class="panel-head">
+          <div>
+            <h2 class="card-title"><span class="step">4</span>Turnstile Solver</h2>
+            <p class="card-desc">
+              Solve Cloudflare Turnstile widget dan return <code>token</code> siap pakai.
+              <b>Token TTL ~300 detik</b> — gunakan segera setelah dapat, jangan di-cache.<br>
+              <b>Min</b>: inject halaman minimal dengan sitekey, cepat ~5-15 detik. Butuh sitekey eksplisit.<br>
+              <b>Max</b>: buka halaman asli, extract sitekey otomatis, ~10-30 detik.
+            </p>
+          </div>
+        </div>
+        <div class="g2">
+          <div>
+            <label for="tsUrl">Target URL</label>
+            <input id="tsUrl" value="https://turnstile.zeroclover.io/" spellcheck="false" />
+            <div class="quick">
+              <button class="sm" onclick="set('tsUrl','https://turnstile.zeroclover.io/')">zeroclover</button>
+              <button class="sm" onclick="set('tsUrl','https://nopecha.com/demo/turnstile')">nopecha</button>
+            </div>
+
+            <label for="tsSitekey">Sitekey (wajib untuk Min, opsional untuk Max)</label>
+            <input id="tsSitekey" placeholder="0x4AAAAAAAEwzhD6pyKkgXC0" spellcheck="false" />
+            <div class="quick">
+              <button class="sm" onclick="set('tsSitekey','0x4AAAAAAAEwzhD6pyKkgXC0')">zeroclover key</button>
+              <button class="sm" onclick="set('tsSitekey','1x00000000000000000000AA')">test key (always pass)</button>
+            </div>
+
+            <div style="display:flex;gap:8px;margin-top:12px">
+              <button id="tsMinBtn" style="flex:1">⚡ Turnstile Min</button>
+              <button id="tsMaxBtn" class="ghost" style="flex:1">🎯 Turnstile Max</button>
+            </div>
+            <div class="status" id="tsStatus">Idle.</div>
+            <div class="verdict" id="tsVerdict"></div>
+          </div>
+          <div>
+            <div class="out-label">Token Result</div>
+            <pre id="tsResult">// response dari POST /api/turnstile/min atau /max</pre>
+            <div id="tsTokenBox" style="display:none;margin-top:12px">
+              <div class="out-label">Token (copy untuk dipakai)</div>
+              <textarea id="tsTokenValue" rows="4" style="width:100%;background:#0d1119;border:1px solid var(--border);color:var(--green);border-radius:8px;padding:10px;font-family:var(--mono);font-size:11px;resize:vertical" readonly></textarea>
+              <div style="font-size:11px;color:var(--muted);margin-top:4px">⏱ Token valid ~300 detik dari waktu solve</div>
+            </div>
           </div>
         </div>
       </section>
@@ -542,6 +591,61 @@
       try { const r = await apiFetch('/api/health'); showJson('healthResult', r.data); }
       catch (err) { showJson('healthResult', err); }
     });
+
+    // ── TURNSTILE ─────────────────────────────────────────────────────────
+    const runTurnstile = async (mode) => {
+      const url = $('tsUrl').value.trim();
+      const sitekey = $('tsSitekey').value.trim();
+      if (!url) return setStatus('tsStatus', 'URL kosong.', 'err');
+      if (mode === 'min' && !sitekey) return setStatus('tsStatus', 'Sitekey wajib untuk mode Min.', 'err');
+
+      $('tsMinBtn').disabled = true;
+      $('tsMaxBtn').disabled = true;
+      $('tsVerdict').className = 'verdict';
+      $('tsResult').textContent = '// menunggu…';
+      $('tsTokenBox').style.display = 'none';
+
+      const label = mode === 'min' ? 'Min (~5-15 detik)' : 'Max (~10-30 detik)';
+      setStatus('tsStatus', `<span class="spin"></span>Solving Turnstile ${label}…`);
+
+      const t0 = Date.now();
+      try {
+        const endpoint = mode === 'min' ? '/api/turnstile/min' : '/api/turnstile/max';
+        const payload = mode === 'min' ? { url, sitekey } : { url };
+        const r = await apiFetch(endpoint, { method: 'POST', body: JSON.stringify(payload) });
+        const d = r.data;
+        const secs = ((Date.now() - t0) / 1000).toFixed(1);
+
+        showJson('tsResult', {
+          mode: d.mode,
+          sitekey: d.sitekey,
+          tokenLength: d.token?.length,
+          solveTimeMs: d.solveTimeMs,
+          cookies: d.cookies?.length ?? 0,
+        });
+
+        const ok = d.token && d.token.length > 20;
+        setVerdict('tsVerdict', ok,
+          ok ? `✅ Token didapat! Length: ${d.token.length} chars · ${(d.solveTimeMs/1000).toFixed(1)}s`
+             : '❌ Token tidak valid atau terlalu pendek'
+        );
+        setStatus('tsStatus', ok ? `✅ Solved ${secs}s` : '❌ Gagal', ok ? 'ok' : 'err');
+
+        if (ok) {
+          $('tsTokenValue').value = d.token;
+          $('tsTokenBox').style.display = 'block';
+        }
+        await refreshBadges();
+      } catch (err) {
+        setStatus('tsStatus', '❌ ' + (err?.error?.message || 'Gagal'), 'err');
+        showJson('tsResult', err);
+      }
+      $('tsMinBtn').disabled = false;
+      $('tsMaxBtn').disabled = false;
+    };
+
+    $('tsMinBtn').addEventListener('click', () => runTurnstile('min'));
+    $('tsMaxBtn').addEventListener('click', () => runTurnstile('max'));
 
     // Auto-load
     apiFetch('/api/status').then(r => showJson('statusResult', r.data)).catch(() => {});
