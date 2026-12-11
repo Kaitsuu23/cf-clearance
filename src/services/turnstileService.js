@@ -313,6 +313,26 @@ export const solveTurnstileMax = async (url, { timeoutMs = TURNSTILE_TIMEOUT_MS 
 
     // Tunggu widget Turnstile muncul di DOM
     logger.info('Turnstile-max: waiting for Turnstile widget...');
+
+    // Debug: tunggu 5 detik lalu dump semua iframe src dan network requests
+    await new Promise((r) => setTimeout(r, 5000));
+
+    const domDebug = await page.evaluate(() => {
+      const iframes = Array.from(document.querySelectorAll('iframe')).map(el => el.src || el.id || '(no src)');
+      const cfDivs = Array.from(document.querySelectorAll('.cf-turnstile, [data-sitekey]')).map(el => el.outerHTML.slice(0, 100));
+      const scripts = Array.from(document.querySelectorAll('script[src*="cloudflare"], script[src*="turnstile"]')).map(el => el.src);
+      return {
+        url: location.href,
+        title: document.title,
+        iframes: iframes.slice(0, 10),
+        cfDivs,
+        cfScripts: scripts,
+        hasTurnstile: typeof window.turnstile !== 'undefined',
+        bodyLen: document.body?.innerHTML?.length || 0,
+      };
+    }).catch((e) => ({ error: e.message }));
+    logger.info('Turnstile-max: DOM debug', domDebug);
+
     const widgetFound = await page.waitForFunction(
       () =>
         typeof window.turnstile !== 'undefined' ||
