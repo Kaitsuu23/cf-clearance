@@ -8,6 +8,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
   <style>
     :root {
       --bg: #f1f3f6;
@@ -84,7 +87,7 @@
     /* ── Form controls ────────────────────────────────── */
     .field-label, label.field-label { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink); margin: 14px 0 6px; }
     .field-label:first-child { margin-top: 0; }
-    input[type="text"], input:not([type]), select { width: 100%; height: 40px; background: #fff; border: 1px solid var(--line); color: var(--ink); border-radius: 9px; padding: 0 12px; font-size: 13px; font-family: var(--mono); transition: border-color .12s, box-shadow .12s; }
+    input[type="text"], input[type="password"], input:not([type]), select { width: 100%; height: 40px; background: #fff; border: 1px solid var(--line); color: var(--ink); border-radius: 9px; padding: 0 12px; font-size: 13px; font-family: var(--mono); transition: border-color .12s, box-shadow .12s; }
     select { font-family: var(--sans); font-size: 13.5px; }
     input:hover, select:hover { border-color: #c3cad5; }
     input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -152,6 +155,17 @@
     /* ── Footer ───────────────────────────────────────── */
     footer { max-width: 1180px; margin: 0 auto; padding: 8px 20px 36px; color: var(--muted); font-size: 12.5px; }
     footer b { color: var(--ink); font-weight: 600; font-family: var(--mono); font-weight: 500; }
+
+    /* ── SSH Terminal ─────────────────────────────────── */
+    .ssh-grid { display: grid; grid-template-columns: 2fr 90px 1.4fr 1.6fr; gap: 10px; }
+    @media (max-width: 820px) { .ssh-grid { grid-template-columns: 1fr 1fr; } }
+    .term-wrap { margin-top: 14px; background: #0d1117; border: 1px solid var(--line); border-radius: 10px; padding: 10px; height: 420px; overflow: hidden; color-scheme: dark; }
+    #sshTerm { width: 100%; height: 100%; }
+    .term-wrap .xterm-viewport { scrollbar-width: thin; scrollbar-color: #30363d #0d1117; }
+    .term-wrap .xterm-viewport::-webkit-scrollbar { width: 8px; }
+    .term-wrap .xterm-viewport::-webkit-scrollbar-track { background: #0d1117; }
+    .term-wrap .xterm-viewport::-webkit-scrollbar-thumb { background: #30363d; border-radius: 999px; }
+    .term-wrap .xterm-viewport::-webkit-scrollbar-thumb:hover { background: #484f58; }
   </style>
 </head>
 <body>
@@ -178,6 +192,7 @@
         <span class="group">Server</span>
         <a href="#pool">Browser Pool</a>
         <a href="#health">Health</a>
+        <a href="#ssh">SSH Terminal</a>
       </nav>
     </aside>
 
@@ -365,6 +380,67 @@
           <pre id="healthResult">// GET /api/health</pre>
         </section>
       </div>
+
+      <!-- ══ SSH TERMINAL ══════════════════════════════════════════════════ -->
+      <section class="panel" id="ssh">
+        <div class="panel-head">
+          <div>
+            <h2 class="card-title">SSH Terminal</h2>
+            <p class="card-desc">
+              Terminal SSH interaktif langsung dari browser. Kredensial hanya dipakai untuk sesi aktif dan tidak disimpan di server.
+            </p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button id="sshConnectBtn">Connect</button>
+            <button class="ghost" id="sshDisconnectBtn" disabled>Disconnect</button>
+          </div>
+        </div>
+
+        <div class="ssh-grid">
+          <div>
+            <label class="field-label" for="sshHost">Host / IP</label>
+            <input id="sshHost" placeholder="127.0.0.1 atau IP VPS" spellcheck="false" />
+          </div>
+          <div>
+            <label class="field-label" for="sshPort">Port</label>
+            <input id="sshPort" value="22" spellcheck="false" />
+          </div>
+          <div>
+            <label class="field-label" for="sshUser">Username</label>
+            <input id="sshUser" placeholder="andhika" spellcheck="false" />
+          </div>
+          <div id="sshPassWrap">
+            <label class="field-label" for="sshPass">Password</label>
+            <input id="sshPass" type="password" placeholder="••••••••" />
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:10px">
+          <label class="check" for="sshUseKey" style="margin:0">
+            <input type="checkbox" id="sshUseKey" />
+            <span>Pakai Private Key</span>
+          </label>
+        </div>
+
+        <div id="sshKeyWrap" style="display:none;margin-top:10px">
+          <label class="field-label" for="sshKey">Private Key (PEM / OpenSSH)</label>
+          <textarea id="sshKey" rows="4" style="width:100%;font-family:var(--mono);font-size:12px;padding:8px 10px;border:1px solid var(--line);border-radius:8px" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px">
+          <div class="quick" style="margin:0">
+            <button class="sm" type="button" onclick="sendSshCmd('pm2 logs cf-clearance')">pm2 logs cf-clearance</button>
+            <button class="sm" type="button" onclick="sendSshCmd('pm2 status')">pm2 status</button>
+            <button class="sm" type="button" onclick="sendSshRaw('\x03')">Ctrl+C</button>
+            <button class="sm" type="button" onclick="clearSshTerm()">Clear</button>
+          </div>
+          <div class="status" id="sshStatus" style="margin:0">Disconnected.</div>
+        </div>
+
+        <div class="term-wrap">
+          <div id="sshTerm"></div>
+        </div>
+      </section>
 
     </main>
   </div>
@@ -650,6 +726,196 @@
     // Auto-load
     apiFetch('/api/status').then(r => showJson('statusResult', r.data)).catch(() => {});
     apiFetch('/api/health').then(r => showJson('healthResult', r.data)).catch(() => {});
+
+    // ── SSH TERMINAL ──────────────────────────────────────────────────────
+    (() => {
+      const termEl = $('sshTerm');
+      let term = null;
+      let fitAddon = null;
+      let ws = null;
+
+      // Restore non-sensitive SSH prefs
+      try {
+        const saved = JSON.parse(localStorage.getItem('cf_ssh_prefs') || '{}');
+        if (saved.host) $('sshHost').value = saved.host;
+        else if (location.hostname && location.hostname !== 'localhost') $('sshHost').value = '127.0.0.1';
+        if (saved.port) $('sshPort').value = saved.port;
+        if (saved.username) $('sshUser').value = saved.username;
+      } catch {}
+
+      $('sshUseKey').addEventListener('change', (e) => {
+        const useKey = e.target.checked;
+        $('sshKeyWrap').style.display = useKey ? 'block' : 'none';
+        $('sshPassWrap').style.display = useKey ? 'none' : 'block';
+      });
+
+      const initTerm = () => {
+        if (term) return;
+        if (!window.Terminal) {
+          termEl.innerHTML = '<div style="color:#f87171;padding:12px;font-family:monospace">Gagal load xterm.js dari CDN.</div>';
+          return;
+        }
+        term = new window.Terminal({
+          cursorBlink: true,
+          fontFamily: '"JetBrains Mono", Consolas, monospace',
+          fontSize: 13,
+          theme: { background: '#0d1117', foreground: '#e6edf3' },
+          scrollback: 5000,
+        });
+        if (window.FitAddon?.FitAddon) {
+          fitAddon = new window.FitAddon.FitAddon();
+          term.loadAddon(fitAddon);
+        }
+        term.open(termEl);
+        if (fitAddon) fitAddon.fit();
+
+        term.attachCustomKeyEventHandler((ev) => {
+          if (ev.type !== 'keydown') return true;
+          if (ev.ctrlKey && ev.shiftKey && ev.code === 'KeyC') {
+            const sel = term.getSelection();
+            if (sel) navigator.clipboard?.writeText(sel).catch(() => {});
+            return false;
+          }
+          if (ev.ctrlKey && ev.shiftKey && ev.code === 'KeyV') {
+            navigator.clipboard?.readText().then((text) => {
+              if (text && ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: 'input', data: text }));
+              }
+            }).catch(() => {});
+            return false;
+          }
+          return true;
+        });
+
+        termEl.addEventListener('click', () => term.focus());
+
+        if (window.ResizeObserver && fitAddon) {
+          new ResizeObserver(() => fitAddon.fit()).observe(termEl);
+        }
+
+        term.onData((data) => {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'input', data }));
+          }
+        });
+
+        term.onResize(({ cols, rows }) => {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'resize', cols, rows }));
+          }
+        });
+
+        window.addEventListener('resize', () => {
+          if (fitAddon) fitAddon.fit();
+        });
+      };
+
+      const setSshUi = (connected) => {
+        $('sshConnectBtn').disabled = connected;
+        $('sshDisconnectBtn').disabled = !connected;
+      };
+
+      $('sshConnectBtn').addEventListener('click', () => {
+        initTerm();
+        if (!term) return;
+
+        const host = $('sshHost').value.trim();
+        const port = Number.parseInt($('sshPort').value.trim(), 10) || 22;
+        const username = $('sshUser').value.trim();
+        const useKey = $('sshUseKey').checked;
+        const password = useKey ? '' : $('sshPass').value;
+        const privateKey = useKey ? $('sshKey').value.trim() : '';
+
+        if (!host || !username || (!password && !privateKey)) {
+          setStatus('sshStatus', 'Host, username, dan password/key wajib diisi.', 'err');
+          return;
+        }
+
+        try {
+          localStorage.setItem('cf_ssh_prefs', JSON.stringify({ host, port: String(port), username }));
+        } catch {}
+
+        if (ws) {
+          try { ws.close(); } catch {}
+        }
+
+        if (fitAddon) fitAddon.fit();
+        term.clear();
+        term.writeln(`\x1b[90mConnecting to ${username}@${host}:${port}...\x1b[0m`);
+        setStatus('sshStatus', '<span class="spin"></span>Connecting…');
+        setSshUi(true);
+
+        const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        ws = new WebSocket(`${wsProto}//${location.host}/ws/ssh`);
+
+        ws.onopen = () => {
+          ws.send(JSON.stringify({
+            type: 'connect',
+            host,
+            port,
+            username,
+            password,
+            privateKey,
+            cols: term.cols || 100,
+            rows: term.rows || 28,
+          }));
+        };
+
+        ws.onmessage = (ev) => {
+          let msg;
+          try { msg = JSON.parse(ev.data); } catch { return; }
+          if (msg.type === 'data') {
+            term.write(msg.data);
+          } else if (msg.type === 'status') {
+            if (msg.status === 'connected') {
+              setStatus('sshStatus', 'Connected', 'ok');
+              setSshUi(true);
+              if (fitAddon) fitAddon.fit();
+              ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+              term.focus();
+            } else if (msg.status === 'disconnected') {
+              setStatus('sshStatus', 'Disconnected.');
+              setSshUi(false);
+            }
+          } else if (msg.type === 'error') {
+            term.writeln(`\r\n\x1b[31m${msg.message}\x1b[0m`);
+            setStatus('sshStatus', msg.message, 'err');
+            setSshUi(false);
+          }
+        };
+
+        ws.onclose = () => {
+          setStatus('sshStatus', 'Disconnected.');
+          setSshUi(false);
+        };
+
+        ws.onerror = () => {
+          setStatus('sshStatus', 'WebSocket error.', 'err');
+          setSshUi(false);
+        };
+      });
+
+      $('sshDisconnectBtn').addEventListener('click', () => {
+        if (ws) ws.close();
+      });
+
+      window.sendSshRaw = (data) => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'input', data }));
+          if (term) term.focus();
+        }
+      };
+
+      window.sendSshCmd = (cmd) => {
+        window.sendSshRaw(`${cmd}\n`);
+      };
+
+      window.clearSshTerm = () => {
+        if (term) term.clear();
+      };
+
+      initTerm();
+    })();
   </script>
 </body>
 </html>

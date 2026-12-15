@@ -3,10 +3,13 @@ import { env } from './config/env.js';
 import { logger } from './utils/logger.js';
 import { closeBrowser } from './utils/browserPool.js';
 import { exitCycleTLS } from './services/cycleTlsClient.js';
+import { attachSshTerminal } from './services/sshTerminal.js';
 
 const server = app.listen(env.port, () => {
   logger.info(`Server running on port ${env.port}`, { env: env.nodeEnv });
 });
+
+attachSshTerminal(server);
 
 const shutdown = (signal) => {
   logger.info(`${signal} received, shutting down gracefully...`);
