@@ -4,35 +4,41 @@
  * turnstile-min:
  *   Navigasi ke origin URL (bypass WAF kalau perlu), lalu inject widget Turnstile
  *   langsung ke DOM via addScriptTag + render manual. Butuh sitekey eksplisit.
- *   Cocok untuk dapat token tanpa load full page. ~10-30 detik.
+ *   Cocok untuk dapat token tanpa load full page. ~5-20 detik.
  *
  * turnstile-max:
  *   Buka halaman asli, intercept callback turnstile.render, tunggu browser
- *   selesaikan widget secara alami. Sitekey auto-detect dari DOM. ~15-40 detik.
+ *   selesaikan widget secara alami. Sitekey auto-detect dari DOM. ~10-40 detik.
  *
  * Token TTL ~300 detik — JANGAN di-cache, return langsung ke caller.
+ *
+ * Optimasi:
+ *   - Poll interval kecil (env.solverPollMs) => token lebih cepat tertangkap.
+ *   - Capture token via CDP Network domain (non-blocking) — tidak lagi
+ *     mem-pause request seperti Fetch.enable, jadi halaman tidak pernah stall.
+ *   - Navigasi turnstile-min ke origin (hostname saja) => load lebih ringan.
+ *   - Resource blocking (image/media/font) dari browserPool.
  */
 import { acquirePage } from '../utils/browserPool.js';
 import { env } from '../config/env.js';
 import { AppError } from '../utils/AppError.js';
 import { logger } from '../utils/logger.js';
+import {
+  isChallengeTitle,
+  waitForChallengeClear,
+  sleep,
+} from '../utils/cfChallenge.js';
 
 const TURNSTILE_TIMEOUT_MS = env.bypassTimeoutMs;
-const POLL_MS = 600;
+const POLL_MS = env.solverPollMs;
 
-const CF_CHALLENGE_PATTERNS = [
-  /just a moment/i,
-  /performing security verification/i,
-  /cf_chl_opt/i,
-  /challenge-platform/i,
-  /attention required.*cloudflare/i,
-];
+// Versioned URL menghindari redirect 302; base URL sebagai fallback kalau
+// versi berubah/di-rotate oleh Cloudflare.
+const TURNSTILE_SCRIPT =
+  'https://challenges.cloudflare.com/turnstile/v0/b/9bc446e81c12/api.js';
+const TURNSTILE_SCRIPT_FALLBACK = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
 
-const isChallengePage = (title = '') =>
-  CF_CHALLENGE_PATTERNS.some((re) => re.test(title));
-
-const isChallengeUrl = (url = '') =>
-  url.includes('__cf_chl') || url.includes('challenge-platform');
+const MIN_TOKEN_LEN = 20;
 
 // Script intercept yang di-inject via page.evaluate setelah halaman load
 const INTERCEPT_JS = `(function () {
@@ -65,164 +71,200 @@ const INTERCEPT_JS = `(function () {
   }
 })();`;
 
+/** Baca token dari window.__tsToken atau input[name="cf-turnstile-response"]. */
+const readToken = (page) =>
+  page.evaluate((minLen) => {
+    if (window.__tsToken && window.__tsToken.length > minLen) {
+      return { token: window.__tsToken, sitekey: window.__tsParams?.sitekey || null };
+    }
+    const input = document.querySelector('input[name="cf-turnstile-response"]');
+    if (input?.value && input.value.length > minLen) {
+      const sk = document.querySelector('.cf-turnstile, [data-sitekey]')
+        ?.getAttribute('data-sitekey') || window.__tsParams?.sitekey || null;
+      return { token: input.value, sitekey: sk };
+    }
+    return null;
+  }, MIN_TOKEN_LEN).catch(() => null);
+
 /**
  * Poll token dari window.__tsToken atau input[name="cf-turnstile-response"].
+ * @param {() => (string|null)} [getNetworkToken] - opsi: token dari capture network
  */
-const waitForToken = async (page, timeoutMs) => {
+const waitForToken = async (page, timeoutMs, getNetworkToken = null) => {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, POLL_MS));
-    try {
-      const result = await page.evaluate(() => {
-        if (window.__tsToken && window.__tsToken.length > 20) {
-          return { token: window.__tsToken, sitekey: window.__tsParams?.sitekey || null };
-        }
-        const input = document.querySelector('input[name="cf-turnstile-response"]');
-        if (input?.value && input.value.length > 20) {
-          const sk = document.querySelector('.cf-turnstile, [data-sitekey]')
-            ?.getAttribute('data-sitekey') || window.__tsParams?.sitekey || null;
-          return { token: input.value, sitekey: sk };
-        }
-        return null;
-      });
-      if (result?.token) return result;
-    } catch { /* page navigating */ }
+    const netToken = getNetworkToken?.();
+    if (netToken) return { token: netToken, sitekey: null };
+
+    const result = await readToken(page);
+    if (result?.token) return result;
+
+    await sleep(POLL_MS);
   }
   return null;
 };
 
-/**
- * Tunggu WAF challenge selesai:
- * cf_clearance muncul + title bersih + URL tidak di challenge path.
- */
-const waitForWafClear = async (page, timeoutMs, settleMs = 2000) => {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, POLL_MS));
-    try {
-      const [cookies, title, currentUrl] = await Promise.all([
-        page.cookies(),
-        page.title(),
-        page.url(),
-      ]);
-      if (
-        cookies.some((c) => c.name === 'cf_clearance') &&
-        !isChallengePage(title) &&
-        !isChallengeUrl(currentUrl)
-      ) {
-        logger.info('WAF cleared', { title, url: currentUrl });
-        await new Promise((r) => setTimeout(r, settleMs));
-        return true;
+/** Pastikan window.turnstile tersedia; inject script kalau belum ada. */
+const ensureTurnstileScript = async (page, timeoutMs) => {
+  const already = await page.evaluate(() => typeof window.turnstile !== 'undefined')
+    .catch(() => false);
+  if (already) return true;
+
+  const inject = async (src) => {
+    const ok = await page.addScriptTag({ url: src }).then(() => true).catch(() => false);
+    if (ok) return;
+    // Fallback: inject via DOM (mis. kalau addScriptTag di-block).
+    await page.evaluate((s) => new Promise((resolve) => {
+      const el = document.createElement('script');
+      el.src = s;
+      el.onload = resolve;
+      el.onerror = resolve;
+      document.head.appendChild(el);
+    }), src).catch(() => {});
+  };
+
+  const waitReady = (budget) =>
+    page.waitForFunction(() => typeof window.turnstile !== 'undefined', {
+      timeout: budget,
+      polling: 200,
+    }).then(() => true).catch(() => false);
+
+  const budget = Math.max(5000, Math.min(timeoutMs, 30000));
+
+  await inject(TURNSTILE_SCRIPT);
+  if (await waitReady(budget)) return true;
+
+  logger.warn('Turnstile: versioned script not ready, trying base url');
+  await inject(TURNSTILE_SCRIPT_FALLBACK);
+  return waitReady(budget);
+};
+
+/** Pastikan container ada, lalu render widget dengan callback token. */
+const renderWidget = async (page, { sitekey, selector = null } = {}) => {
+  return page.evaluate(({ sk, selector, minLen }) => {
+    if (typeof window.turnstile === 'undefined') return false;
+
+    let el = selector ? document.querySelector(selector) : null;
+    if (!el) el = document.querySelector('.cf-turnstile, [data-sitekey]');
+    if (!el) {
+      el = document.getElementById('__ts_widget');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = '__ts_widget';
+        el.style.cssText = 'position:fixed;top:10px;left:10px;z-index:99999;width:0;height:0;overflow:hidden';
+        document.body.appendChild(el);
       }
-    } catch { /* navigating */ }
+    }
+
+    const key = sk || el.getAttribute('data-sitekey') || el.getAttribute('sitekey');
+    if (!key) return false;
+
+    window.__tsToken = null;
+    try { window.turnstile.reset(el); } catch { /* belum di-render */ }
+    try {
+      window.turnstile.render(el, {
+        sitekey: key,
+        callback: (token) => { if (token?.length > minLen) window.__tsToken = token; },
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }, { sk: sitekey || null, selector, minLen: MIN_TOKEN_LEN }).catch(() => false);
+};
+
+/** Extract sitekey dari DOM (div[data-sitekey] / iframe src / intercept params). */
+const extractSitekey = (page) =>
+  page.evaluate(() => {
+    const cfDiv = document.querySelector('.cf-turnstile, [data-sitekey]');
+    if (cfDiv) {
+      const sk = cfDiv.getAttribute('data-sitekey') || cfDiv.getAttribute('sitekey');
+      if (sk) return sk;
+    }
+    const iframes = document.querySelectorAll('iframe');
+    for (const iframe of iframes) {
+      const src = iframe.src || '';
+      if (!src.includes('cloudflare') && !src.includes('turnstile')) continue;
+      const skMatch = src.match(/turnstile\/[^/]+\/[^/]+\/([0-9a-zA-Z_-]{20,})\//);
+      if (skMatch) return skMatch[1];
+      try {
+        const u = new URL(src);
+        const fromQuery = u.searchParams.get('sitekey') || u.searchParams.get('k');
+        if (fromQuery) return fromQuery;
+      } catch { /* ignore */ }
+    }
+    return window.__tsParams?.sitekey || null;
+  }).catch(() => null);
+
+/** Navigasi dengan fallback: coba `primary`, kalau gagal coba `secondary`. */
+const gotoWithFallback = async (page, primary, secondary, timeoutMs) => {
+  try {
+    await page.goto(primary, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+    return primary;
+  } catch (err) {
+    if (!secondary || secondary === primary) throw err;
+    logger.warn('Turnstile: primary navigation failed, using fallback', {
+      primary,
+      error: err.message,
+    });
+    await page.goto(secondary, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+    return secondary;
   }
-  return false;
+};
+
+/** Bypass WAF interstitial kalau terdeteksi; throw kalau timeout. */
+const bypassWafIfNeeded = async (page, timeoutMs, startedAt, label) => {
+  const title0 = await page.title().catch(() => '');
+  if (!isChallengeTitle(title0)) return;
+
+  logger.info(`${label}: WAF detected, waiting...`, { title: title0 });
+  const remaining = Math.max(1000, timeoutMs - (Date.now() - startedAt) - 15000);
+  const { cleared } = await waitForChallengeClear(page, remaining, {
+    pollMs: POLL_MS,
+    settleMs: 2500,
+  });
+
+  if (!cleared) {
+    throw new AppError(`WAF did not clear within ${timeoutMs}ms`, 504, 'WAF_TIMEOUT');
+  }
+  logger.info(`${label}: WAF cleared`);
 };
 
 /**
  * turnstile-min:
- *  1. Navigasi ke origin URL (bukan path spesifik) — bypass WAF kalau perlu
+ *  1. Navigasi ke origin (hostname) — bypass WAF kalau perlu
  *  2. Inject intercept script
- *  3. Tambah div widget ke DOM
- *  4. Load CF script via addScriptTag (punya network context valid karena goto sudah dilakukan)
- *  5. Render widget secara explicit dengan sitekey
- *  6. Poll token
+ *  3. Pastikan script Turnstile tersedia
+ *  4. Render widget explicit dengan sitekey
+ *  5. Poll token
  */
 export const solveTurnstileMin = async (url, sitekey, { timeoutMs = TURNSTILE_TIMEOUT_MS } = {}) => {
   const { page, release } = await acquirePage();
   const startedAt = Date.now();
 
   try {
-    // Navigasi ke URL yang diberikan langsung (bukan strip ke origin)
-    // Sitekey di-bind ke hostname, bukan path — tapi navigasi ke halaman asli
-    // lebih aman agar resource CF lain (cookie, fingerprint) sudah ter-load
-    logger.info('Turnstile-min: navigating to url', { url, sitekey });
+    const origin = new URL(url).origin;
 
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+    // Navigasi ke origin dulu (lebih ringan). Sitekey terikat ke hostname,
+    // bukan path, jadi origin sudah cukup untuk fingerprint & cookie CF.
+    logger.info('Turnstile-min: navigating', { origin, sitekey });
+    await gotoWithFallback(page, origin, url, timeoutMs);
 
-    // Bypass WAF kalau kena interstitial
-    const title0 = await page.title().catch(() => '');
-    if (isChallengePage(title0)) {
-      logger.info('Turnstile-min: WAF detected, waiting...', { title: title0 });
-      const rem = timeoutMs - (Date.now() - startedAt) - 15000;
-      const cleared = await waitForWafClear(page, rem, 2500);
-      if (!cleared) {
-        throw new AppError(`WAF did not clear within ${timeoutMs}ms`, 504, 'WAF_TIMEOUT', { url });
-      }
-      logger.info('Turnstile-min: WAF cleared');
-    }
+    await bypassWafIfNeeded(page, timeoutMs, startedAt, 'Turnstile-min');
 
-    // Inject intercept script
+    // Inject intercept sebelum render apa pun
     await page.evaluate(INTERCEPT_JS).catch(() => {});
 
-    // Cek dulu apakah halaman sudah punya Turnstile script/widget
-    const pageAlreadyHasTurnstile = await page.evaluate(() =>
-      typeof window.turnstile !== 'undefined' ||
-      !!document.querySelector('script[src*="turnstile"]') ||
-      !!document.querySelector('.cf-turnstile, [data-sitekey]')
-    ).catch(() => false);
-
-    logger.info('Turnstile-min: page scan', { pageAlreadyHasTurnstile });
-
-    if (pageAlreadyHasTurnstile && typeof window !== 'undefined') {
-      // Halaman sudah ada turnstile — tunggu saja token dari widget asli
-      logger.info('Turnstile-min: page has turnstile, polling native widget');
-    } else {
-      // Inject widget kita sendiri
-      await page.evaluate(() => {
-        const existing = document.getElementById('__ts_widget');
-        if (existing) existing.remove();
-        const div = document.createElement('div');
-        div.id = '__ts_widget';
-        div.style.cssText = 'position:fixed;top:10px;left:10px;z-index:99999';
-        document.body.appendChild(div);
-      });
-
-      // Load CF Turnstile script — gunakan versioned URL langsung (hindari redirect 302)
-      logger.info('Turnstile-min: loading CF script');
-      const addTagOk = await page.addScriptTag({
-        url: 'https://challenges.cloudflare.com/turnstile/v0/b/9bc446e81c12/api.js',
-      }).then(() => true).catch(() => false);
-
-      if (!addTagOk) {
-        // Fallback: inject via DOM eval
-        await page.evaluate(() => {
-          return new Promise((resolve) => {
-            const s = document.createElement('script');
-            s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
-            s.onload = resolve;
-            s.onerror = resolve;
-            document.head.appendChild(s);
-          });
-        }).catch(() => {});
-        logger.warn('Turnstile-min: addScriptTag failed, used DOM inject fallback');
-      }
-
-      // Tunggu window.turnstile muncul
-      const tsReady = await page.waitForFunction(
-        () => typeof window.turnstile !== 'undefined',
-        { timeout: 30000, polling: 300 }
-      ).then(() => true).catch(() => false);
-
-      if (tsReady) {
-        // Render widget kita sendiri
-        await page.evaluate((sk) => {
-          if (window.turnstile && document.getElementById('__ts_widget')) {
-            window.turnstile.render('#__ts_widget', {
-              sitekey: sk,
-              callback: (token) => { window.__tsToken = token; },
-            });
-          }
-        }, sitekey).catch(() => {});
-        logger.info('Turnstile-min: widget rendered', { sitekey });
-      } else {
-        logger.warn('Turnstile-min: window.turnstile not ready, polling anyway');
-      }
+    const budget = Math.max(8000, timeoutMs - (Date.now() - startedAt));
+    const tsReady = await ensureTurnstileScript(page, budget);
+    if (!tsReady) {
+      logger.warn('Turnstile-min: window.turnstile not ready, polling anyway');
     }
 
-    logger.info('Turnstile-min: widget rendered, polling for token', { sitekey });
+    await renderWidget(page, { sitekey });
+    logger.info('Turnstile-min: widget rendered', { sitekey });
 
-    const remaining = timeoutMs - (Date.now() - startedAt);
+    const remaining = Math.max(1000, timeoutMs - (Date.now() - startedAt));
     const result = await waitForToken(page, remaining);
 
     if (!result?.token) {
@@ -251,52 +293,61 @@ export const solveTurnstileMin = async (url, sitekey, { timeoutMs = TURNSTILE_TI
 
 /**
  * turnstile-max:
- *  1. Navigasi ke URL target (bypass WAF kalau perlu)
- *  2. Intercept network response dari CF Turnstile endpoint
- *  3. Juga poll via JS callback sebagai fallback
+ *  1. Setup CDP Network capture (non-blocking) untuk token di response body
+ *  2. Navigasi ke URL target (bypass WAF kalau perlu)
+ *  3. Intercept callback turnstile.render
+ *  4. Auto-detect sitekey, render ulang, poll token JS / network
  */
 export const solveTurnstileMax = async (url, { timeoutMs = TURNSTILE_TIMEOUT_MS } = {}) => {
   const { page, release } = await acquirePage();
   const startedAt = Date.now();
 
-  // cdpClient di-declare di luar try agar bisa di-access di finally
   let cdpClient = null;
   let networkToken = null;
 
   try {
-    // Setup CDP Network intercept SEBELUM navigasi
-    // Pattern dari screenshot: challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/...
+    // Capture token dari response body CF — pakai Network domain (non-blocking)
+    // supaya request tidak pernah di-pause seperti Fetch.enable.
     cdpClient = await page.createCDPSession();
     await cdpClient.send('Network.enable');
-    await cdpClient.send('Fetch.enable', {
-      patterns: [
-        { urlPattern: '*challenges.cloudflare.com/cdn-cgi/challenge-platform*turnstile*', requestStage: 'Response' },
-        { urlPattern: '*challenges.cloudflare.com/turnstile*token*', requestStage: 'Response' },
-        { urlPattern: '*challenges.cloudflare.com/cdn-cgi/turnstile*', requestStage: 'Response' },
-      ],
-    }).catch(() => {});
 
-    cdpClient.on('Fetch.requestPaused', async (params) => {
-      try {
-        const bodyResp = await cdpClient.send('Fetch.getResponseBody', { requestId: params.requestId });
-        const text = bodyResp.base64Encoded
-          ? Buffer.from(bodyResp.body, 'base64').toString()
-          : bodyResp.body;
-        // Token ada di response body
-        const match = text.match(/"token"\s*:\s*"([^"]{20,})"/)
-          || text.match(/token=([A-Za-z0-9._\-]{20,})/);
-        if (match) {
-          networkToken = match[1];
-          logger.info('Turnstile-max: token captured from network', { tokenLen: networkToken.length, url: params.request?.url });
-        }
-      } catch { /* ignore */ }
-      cdpClient.send('Fetch.continueRequest', { requestId: params.requestId }).catch(() => {});
+    const turnstileRequestIds = new Set();
+
+    cdpClient.on('Network.responseReceived', ({ requestId, response }) => {
+      const u = response?.url || '';
+      if (
+        u.includes('challenges.cloudflare.com') &&
+        (u.includes('turnstile') || u.includes('challenge-platform'))
+      ) {
+        turnstileRequestIds.add(requestId);
+      }
+    });
+
+    cdpClient.on('Network.loadingFinished', ({ requestId }) => {
+      if (networkToken || !turnstileRequestIds.has(requestId)) return;
+      turnstileRequestIds.delete(requestId);
+      (async () => {
+        try {
+          const bodyResp = await cdpClient.send('Network.getResponseBody', { requestId });
+          const text = bodyResp.base64Encoded
+            ? Buffer.from(bodyResp.body, 'base64').toString()
+            : bodyResp.body;
+          const match = text.match(/"token"\s*:\s*"([^"]{20,})"/)
+            || text.match(/token=([A-Za-z0-9._\-]{20,})/);
+          if (match && !networkToken) {
+            networkToken = match[1];
+            logger.info('Turnstile-max: token captured from network', {
+              tokenLen: networkToken.length,
+            });
+          }
+        } catch { /* body tidak tersedia — abaikan */ }
+      })();
     });
 
     logger.info('Turnstile-max: navigating to target', { url });
-    // Pakai networkidle2 untuk SPA/React yang butuh semua JS load dulu
+    // networkidle2 untuk SPA/React yang butuh semua JS load dulu; fallback
+    // ke domcontentloaded kalau timeout.
     await page.goto(url, { waitUntil: 'networkidle2', timeout: timeoutMs }).catch(async () => {
-      // Fallback ke domcontentloaded kalau networkidle2 timeout
       logger.warn('Turnstile-max: networkidle2 timeout, using domcontentloaded');
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
     });
@@ -304,161 +355,35 @@ export const solveTurnstileMax = async (url, { timeoutMs = TURNSTILE_TIMEOUT_MS 
     // Inject intercept JS setelah halaman load
     await page.evaluate(INTERCEPT_JS).catch(() => {});
 
-    // Bypass WAF kalau kena interstitial
-    const title0 = await page.title().catch(() => '');
-    if (isChallengePage(title0)) {
-      logger.info('Turnstile-max: WAF detected, waiting...', { title: title0 });
-      const rem = timeoutMs - (Date.now() - startedAt) - 15000;
-      const cleared = await waitForWafClear(page, rem, 2500);
-      if (!cleared) {
-        throw new AppError(`WAF did not clear within ${timeoutMs}ms`, 504, 'WAF_TIMEOUT', { url });
-      }
-      await page.evaluate(INTERCEPT_JS).catch(() => {});
-    }
+    await bypassWafIfNeeded(page, timeoutMs, startedAt, 'Turnstile-max');
 
-    // Tunggu widget Turnstile muncul di DOM
+    // Tunggu widget Turnstile muncul + React/Next.js hydration
     logger.info('Turnstile-max: waiting for Turnstile widget...');
+    await sleep(1500);
 
-    // CF script ada (render=explicit) tapi window.turnstile butuh waktu load
-    // Tunggu window.turnstile tersedia DULU, baru intercept + tunggu render dipanggil
-    // Extra wait untuk React/Next.js hydration
-    await new Promise((r) => setTimeout(r, 2000));
-
-    const tsScriptReady = await page.waitForFunction(
-      () => typeof window.turnstile !== 'undefined',
-      { timeout: 20000, polling: 300 }
-    ).then(() => true).catch(() => false);
-
-    logger.info('Turnstile-max: window.turnstile ready', { tsScriptReady });
-
-    if (tsScriptReady) {
-      // Re-inject intercept SETELAH window.turnstile tersedia agar wrap jalan
-      await page.evaluate(INTERCEPT_JS).catch(() => {});
-
-      // Halaman call turnstile.render() secara explicit — trigger dengan re-render semua container
-      // yang ada (termasuk container yang belum di-render oleh halaman)
-      await page.evaluate((interceptJs) => {
-        // Cari semua div yang ada data-sitekey atau class cf-turnstile
-        const containers = document.querySelectorAll('.cf-turnstile, [data-sitekey]');
-        if (containers.length > 0 && window.turnstile) {
-          containers.forEach((el) => {
-            const sk = el.getAttribute('data-sitekey') || el.getAttribute('sitekey');
-            if (sk) {
-              window.__tsToken = null;
-              window.turnstile.render(el, {
-                sitekey: sk,
-                callback: (token) => { window.__tsToken = token; },
-              });
-            }
-          });
-        }
-        // Kalau halaman punya render=explicit, CF tidak auto-render
-        // Halaman harus call turnstile.ready(() => turnstile.render(...))
-        // Kita wrap ready() juga untuk capture saat itu
-        if (window.turnstile && typeof window.turnstile.ready === 'function') {
-          const origReady = window.turnstile.ready.bind(window.turnstile);
-          window.turnstile.ready = (cb) => {
-            origReady(() => {
-              eval(interceptJs); // re-inject intercept di dalam ready callback
-              if (typeof cb === 'function') cb();
-            });
-          };
-        }
-      }, INTERCEPT_JS).catch(() => {});
-    }
-
-    const widgetFound = await page.waitForFunction(
+    await page.waitForFunction(
       () =>
         typeof window.turnstile !== 'undefined' ||
         !!document.querySelector('.cf-turnstile, [data-sitekey]') ||
         !!document.querySelector('iframe[src*="challenges.cloudflare.com"]') ||
         !!document.querySelector('iframe[src*="turnstile"]'),
-      { timeout: 5000, polling: 400 }
+      { timeout: 8000, polling: 300 }
     ).then(() => true).catch(() => false);
 
-    logger.info('Turnstile-max: widget scan', { widgetFound });
+    // Pastikan window.turnstile tersedia (halaman mungkin render=explicit)
+    const budget = Math.max(8000, timeoutMs - (Date.now() - startedAt));
+    await ensureTurnstileScript(page, budget);
 
-    // Re-inject intercept setelah widget muncul
+    // Re-inject intercept SETELAH window.turnstile tersedia agar wrap jalan
     await page.evaluate(INTERCEPT_JS).catch(() => {});
 
-    // Baca sitekey dari iframe src (pola dari aipaycards.com)
-    // URL contoh: .../0x4AAAAAACVC8DJ-fgqQ1BgU/auto/fbE/new/flexible?lang=auto
-    const sitekeyFromDom = await page.evaluate(() => {
-      const cfDiv = document.querySelector('.cf-turnstile, [data-sitekey]');
-      if (cfDiv) return cfDiv.getAttribute('data-sitekey') || cfDiv.getAttribute('sitekey');
-      const iframes = document.querySelectorAll('iframe');
-      for (const iframe of iframes) {
-        const src = iframe.src || '';
-        if (!src.includes('cloudflare') && !src.includes('turnstile')) continue;
-        const skMatch = src.match(/turnstile\/[^/]+\/[^/]+\/([0-9a-zA-Z_-]{20,})\//);
-        if (skMatch) return skMatch[1];
-        try {
-          const u = new URL(src);
-          return u.searchParams.get('sitekey') || u.searchParams.get('k');
-        } catch { /* ignore */ }
-      }
-      // Coba dari __tsParams yang di-capture intercept
-      return window.__tsParams?.sitekey || null;
-    }).catch(() => null);
-
+    // Re-render widget dengan callback kita supaya token pasti tertangkap
+    const sitekeyFromDom = await extractSitekey(page);
     logger.info('Turnstile-max: sitekey', { sitekeyFromDom });
+    await renderWidget(page, { sitekey: sitekeyFromDom });
 
-    // Re-render widget untuk pastikan callback kita ter-trigger
-    if (sitekeyFromDom && typeof window !== 'undefined') {
-      await page.evaluate((sk) => {
-        window.__tsToken = null;
-        if (typeof window.turnstile === 'undefined') return;
-        try {
-          const widgets = document.querySelectorAll('.cf-turnstile, [data-sitekey]');
-          if (widgets.length > 0) {
-            widgets.forEach((el) => {
-              try { window.turnstile.reset(el); } catch { /* ignore */ }
-              window.turnstile.render(el, {
-                sitekey: sk,
-                callback: (token) => { window.__tsToken = token; },
-              });
-            });
-          } else {
-            // Tidak ada div visible, inject hidden container
-            let div = document.getElementById('__ts_fallback');
-            if (!div) {
-              div = document.createElement('div');
-              div.id = '__ts_fallback';
-              div.style.cssText = 'position:fixed;top:0;left:0;z-index:99999;opacity:0.01;pointer-events:none';
-              document.body.appendChild(div);
-            }
-            window.turnstile.render('#__ts_fallback', {
-              sitekey: sk,
-              callback: (token) => { window.__tsToken = token; },
-            });
-          }
-        } catch { /* ignore */ }
-      }, sitekeyFromDom).catch(() => {});
-      logger.info('Turnstile-max: re-rendered with callback');
-    }
-
-    const remaining = timeoutMs - (Date.now() - startedAt);
-
-    // Poll: network token (CDP) ATAU JS token
-    const result = await (async () => {
-      const deadline = Date.now() + remaining;
-      while (Date.now() < deadline) {
-        if (networkToken) return { token: networkToken, sitekey: sitekeyFromDom };
-        await new Promise((r) => setTimeout(r, POLL_MS));
-        if (networkToken) return { token: networkToken, sitekey: sitekeyFromDom };
-        try {
-          const r = await page.evaluate(() => {
-            if (window.__tsToken?.length > 20)
-              return { token: window.__tsToken, sitekey: window.__tsParams?.sitekey || null };
-            const inp = document.querySelector('input[name="cf-turnstile-response"]');
-            if (inp?.value?.length > 20) return { token: inp.value, sitekey: null };
-            return null;
-          });
-          if (r?.token) return r;
-        } catch { /* skip */ }
-      }
-      return networkToken ? { token: networkToken, sitekey: sitekeyFromDom } : null;
-    })();
+    const remaining = Math.max(1000, timeoutMs - (Date.now() - startedAt));
+    const result = await waitForToken(page, remaining, () => networkToken);
 
     if (!result?.token) {
       throw new AppError(

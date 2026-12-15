@@ -27,6 +27,16 @@ export const env = {
   challengeSettleMs: parsePositiveInt(process.env.CHALLENGE_SETTLE_MS, 3000),
   browserMaxContexts: parsePositiveInt(process.env.BROWSER_MAX_CONTEXTS, 3),
 
+  // Solver tuning
+  // Block resource berat (image/media/font) saat load page — mempercepat
+  // navigasi bypass & turnstile secara signifikan. Set "false" untuk matikan.
+  blockResources: process.env.BLOCK_RESOURCES !== 'false',
+  // Interval polling untuk menunggu cf_clearance / token turnstile.
+  solverPollMs: parsePositiveInt(process.env.SOLVER_POLL_MS, 250),
+  // Isolasi cookie antar request via BrowserContext incognito terpisah.
+  // Set "false" untuk fallback ke default context (perilaku lama).
+  isolateContexts: process.env.ISOLATE_CONTEXTS !== 'false',
+
   // Session cache — TTL default 25 menit
   sessionTtlMs: parsePositiveInt(process.env.SESSION_TTL_MS, 25 * 60 * 1000),
 };

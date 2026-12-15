@@ -3,56 +3,12 @@ import { env } from '../config/env.js';
 import { AppError } from '../utils/AppError.js';
 import { logger } from '../utils/logger.js';
 import { getSession, setSession } from './sessionCache.js';
+import { isChallengeTitle, waitForChallengeClear } from '../utils/cfChallenge.js';
 
 const DEFAULT_TIMEOUT_MS = env.bypassTimeoutMs;
 const CHALLENGE_SETTLE_MS = env.challengeSettleMs;
-const POLL_INTERVAL_MS = 500;
+const POLL_INTERVAL_MS = env.solverPollMs;
 const inflightByOrigin = new Map();
-
-const CF_CHALLENGE_PATTERNS = [
-  /just a moment/i,
-  /cf_chl_opt/i,
-  /challenge-platform/i,
-  /cf-browser-verification/i,
-  /attention required.*cloudflare/i,
-];
-
-const isChallengeTitle = (title = '') =>
-  CF_CHALLENGE_PATTERNS.some((re) => re.test(title));
-
-/**
- * Poll sampai cf_clearance muncul ATAU title bersih dari challenge.
- * Return cookies snapshot saat kondisi terpenuhi.
- */
-const waitForBypass = async (page, timeoutMs) => {
-  const deadline = Date.now() + timeoutMs;
-
-  while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
-
-    try {
-      const [cookies, title] = await Promise.all([
-        page.cookies(),
-        page.title().catch(() => ''),
-      ]);
-      const hasCf = cookies.some((c) => c.name === 'cf_clearance');
-      if (!isChallengeTitle(title) && (hasCf || title)) {
-        logger.info(hasCf ? 'cf_clearance cookie detected — challenge cleared' : 'Challenge title cleared', { title });
-        return { cleared: true };
-      }
-    } catch { /* page navigating, skip */ }
-  }
-
-  // Last check
-  try {
-    const cookies = await page.cookies();
-    if (cookies.some((c) => c.name === 'cf_clearance')) {
-      return { cleared: true };
-    }
-  } catch { /* ignore */ }
-
-  return { cleared: false };
-};
 
 /**
  * Obtain a Cloudflare WAF session.
@@ -90,13 +46,8 @@ export const getWafSession = async (url, { timeoutMs = DEFAULT_TIMEOUT_MS, force
         }
       });
 
-      // Hapus cookie lama khusus untuk target URL sebelum navigasi,
-      // agar waitForBypass tidak mendeteksi cf_clearance lama yang sudah expired/invalid.
-      const oldCookies = await page.cookies(url).catch(() => []);
-      if (oldCookies.length > 0) {
-        await page.deleteCookie(...oldCookies).catch(() => {});
-        logger.info('Cleared old browser cookies for target', { url, count: oldCookies.length });
-      }
+      // Catatan: cookie lama sudah dibersihkan di acquirePage(), jadi tidak
+      // perlu delete ulang di sini (menghindari round-trip CDP ekstra).
 
       logger.info('Navigating to target', { url });
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
@@ -106,8 +57,11 @@ export const getWafSession = async (url, { timeoutMs = DEFAULT_TIMEOUT_MS, force
       if (isChallengeTitle(title0)) {
         logger.info('CF challenge detected, waiting...', { url, title: title0 });
 
-        const remaining = timeoutMs - (Date.now() - startedAt);
-        const { cleared } = await waitForBypass(page, remaining);
+        const remaining = Math.max(1000, timeoutMs - (Date.now() - startedAt));
+        const { cleared } = await waitForChallengeClear(page, remaining, {
+          pollMs: POLL_INTERVAL_MS,
+          settleMs: CHALLENGE_SETTLE_MS,
+        });
 
         if (!cleared) {
           throw new AppError(
@@ -117,9 +71,6 @@ export const getWafSession = async (url, { timeoutMs = DEFAULT_TIMEOUT_MS, force
             { url }
           );
         }
-
-        // Tunggu page settle setelah challenge resolve — CF biasanya redirect sekali lagi
-        await new Promise((r) => setTimeout(r, CHALLENGE_SETTLE_MS));
       }
 
       // Ambil semua data dari page yang sudah di-bypass
@@ -182,8 +133,11 @@ export const getPageSource = async (url, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}
     if (isChallengeTitle(title0)) {
       logger.info('CF challenge detected, waiting...', { url });
 
-      const remaining = timeoutMs - (Date.now() - startedAt);
-      const { cleared } = await waitForBypass(page, remaining);
+      const remaining = Math.max(1000, timeoutMs - (Date.now() - startedAt));
+      const { cleared } = await waitForChallengeClear(page, remaining, {
+        pollMs: POLL_INTERVAL_MS,
+        settleMs: CHALLENGE_SETTLE_MS,
+      });
 
       if (!cleared) {
         throw new AppError(
@@ -193,8 +147,6 @@ export const getPageSource = async (url, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}
           { url }
         );
       }
-
-      await new Promise((r) => setTimeout(r, CHALLENGE_SETTLE_MS));
     }
 
     const [html, cookies, userAgent, title] = await Promise.all([
