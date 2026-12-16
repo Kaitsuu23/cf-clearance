@@ -46,6 +46,9 @@ const INTERCEPT_JS = `(function () {
   window.__tsParams = window.__tsParams || null;
   const wrap = (ts) => {
     if (!ts || ts.__prb_wrapped) return ts;
+    // Defensif: script Turnstile bisa meng-assign objek sebelum render() siap.
+    // Tanpa guard ini, setter bisa throw & mematahkan inisialisasi Turnstile.
+    if (typeof ts.render !== 'function') return ts;
     const orig = ts.render.bind(ts);
     ts.render = (container, params = {}) => {
       window.__tsParams = { sitekey: params.sitekey || null };
@@ -109,6 +112,14 @@ const ensureTurnstileScript = async (page, timeoutMs) => {
   const already = await page.evaluate(() => typeof window.turnstile !== 'undefined')
     .catch(() => false);
   if (already) return true;
+
+  // Halaman sering memuat script Turnstile sendiri (async) — tunggu sebentar
+  // sebelum inject duplikat. Ini mencegah race & menghindari injeksi ganda.
+  const naturalReady = await page.waitForFunction(
+    () => typeof window.turnstile !== 'undefined',
+    { timeout: Math.min(8000, Math.max(2000, timeoutMs)), polling: 200 }
+  ).then(() => true).catch(() => false);
+  if (naturalReady) return true;
 
   const inject = async (src) => {
     const ok = await page.addScriptTag({ url: src }).then(() => true).catch(() => false);
@@ -252,15 +263,15 @@ export const solveTurnstileMin = async (url, sitekey, { timeoutMs = TURNSTILE_TI
 
     await bypassWafIfNeeded(page, timeoutMs, startedAt, 'Turnstile-min');
 
-    // Inject intercept sebelum render apa pun
-    await page.evaluate(INTERCEPT_JS).catch(() => {});
-
+    // Pastikan Turnstile sudah load DULU (page sendiri biasanya memuatnya async),
+    // baru pasang intercept — supaya wrap() tidak mematahkan inisialisasi script.
     const budget = Math.max(8000, timeoutMs - (Date.now() - startedAt));
     const tsReady = await ensureTurnstileScript(page, budget);
     if (!tsReady) {
       logger.warn('Turnstile-min: window.turnstile not ready, polling anyway');
     }
 
+    await page.evaluate(INTERCEPT_JS).catch(() => {});
     await renderWidget(page, { sitekey });
     logger.info('Turnstile-min: widget rendered', { sitekey });
 
