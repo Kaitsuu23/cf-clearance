@@ -16,7 +16,7 @@ REST API mandiri untuk **menembus Cloudflare WAF** dan **menyelesaikan Cloudflar
 | Fitur | Deskripsi |
 |-------|-----------|
 | **WAF Session** | Bypass interstitial "Just a moment…", ambil cookie `cf_clearance`, `__rd`, dll. + User-Agent + headers. |
-| **Session Cache** | Session di-cache per origin (default **25 menit**, mengikuti `expires` cookie `cf_clearance`). |
+| **Session Cache** | Session di-cache per origin (default **28 menit**, mengikuti `expires` cookie `cf_clearance` yang default-nya 30 menit dengan buffer 2 menit). |
 | **Page Source** | Bypass + ambil HTML penuh target dalam satu navigasi. |
 | **Fetch (CycleTLS)** | Kirim GET/POST/PUT/DELETE/PATCH dengan cookie session + JA3 Chrome. Auto-retry sekali saat `403`/`0`. |
 | **Turnstile Min** | Inject widget Turnstile dengan sitekey eksplisit → cepat. |
@@ -151,7 +151,7 @@ Server default berjalan di **`http://localhost:3001`**. Buka `/` untuk web test 
 | `BYPASS_TIMEOUT_MS` | `60000` | Timeout default solve (ms). Bisa dioverride via `timeoutMs`. |
 | `CHALLENGE_SETTLE_MS` | `3000` | Jeda setelah challenge clear (CF kadang redirect sekali lagi). |
 | `BROWSER_MAX_CONTEXTS` | `3` | Maks page/context concurrent. Di atas ini → `503 BROWSER_AT_CAPACITY`. |
-| `SESSION_TTL_MS` | `1500000` | TTL cache session (ms) = 25 menit. |
+| `SESSION_TTL_MS` | `1680000` | TTL cache session (ms) = 28 menit (cookie `cf_clearance` default 30 menit, 2 menit buffer). |
 | `BLOCK_RESOURCES` | `true` | Blok `image`/`media`/`font` agar load lebih cepat. |
 | `SOLVER_POLL_MS` | `250` | Interval polling `cf_clearance`/token. |
 | `ISOLATE_CONTEXTS` | `true` | Isolasi cookie via `BrowserContext` per request. |
@@ -227,7 +227,7 @@ curl -X POST http://localhost:3001/api/waf-session \
     "solveTimeMs": 13348,
     "sessionId": "784f63c9",
     "cachedAt": "2026-12-16T01:46:41.703Z",
-    "expiresAt": "2026-12-16T02:11:41.703Z",
+    "expiresAt": "2026-12-16T02:14:41.703Z",
     "fromCache": false
   }
 }
@@ -393,9 +393,9 @@ Statistik browser pool + daftar session aktif.
         "sessionId": "27c265d5",
         "origin": "https://apiii-xrina.my.id",
         "cachedAt": "2026-12-16T01:47:16.978Z",
-        "expiresAt": "2026-12-16T02:12:16.978Z",
-        "remainingMs": 1497697,
-        "remainingMin": 25,
+        "expiresAt": "2026-12-16T02:15:16.978Z",
+        "remainingMs": 1677697,
+        "remainingMin": 28,
         "cookieCount": 2,
         "hasCfClearance": true
       }

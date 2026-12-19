@@ -5,7 +5,7 @@
  * Value : { cookies, headers, userAgent, cachedAt, expiresAt }
  *
  * Session di-invalidate otomatis saat:
- *  1. TTL habis (default 90 menit)
+ *  1. TTL habis (default 28 menit)
  *  2. Caller explicit invalidate (misal setelah dapat 403 dari /api/fetch)
  */
 import crypto from 'node:crypto';
@@ -19,7 +19,7 @@ const getOrigin = (url) => new URL(url).origin;
 /**
  * Simpan session ke cache.
  * TTL diambil dari expires cookie cf_clearance kalau ada,
- * fallback ke env.sessionTtlMs (25 menit).
+ * fallback ke env.sessionTtlMs (28 menit).
  *
  * @param {string} url
  * @param {{ cookies, headers, userAgent, title, solveTimeMs }} session

@@ -37,6 +37,7 @@ export const env = {
   // Set "false" untuk fallback ke default context (perilaku lama).
   isolateContexts: process.env.ISOLATE_CONTEXTS !== 'false',
 
-  // Session cache — TTL default 25 menit
-  sessionTtlMs: parsePositiveInt(process.env.SESSION_TTL_MS, 25 * 60 * 1000),
+  // Session cache — TTL default 28 menit
+  // (cookie cf_clearance default 30 menit; sisakan 2 menit buffer)
+  sessionTtlMs: parsePositiveInt(process.env.SESSION_TTL_MS, 28 * 60 * 1000),
 };
