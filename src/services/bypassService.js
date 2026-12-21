@@ -86,6 +86,7 @@ export const getWafSession = async (url, { timeoutMs = DEFAULT_TIMEOUT_MS, force
         url,
         cookieCount: cookies.length,
         hasCfClearance: cookies.some((c) => c.name === 'cf_clearance'),
+        title: finalTitle,
         solveTimeMs,
       });
 
