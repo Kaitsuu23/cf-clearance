@@ -1,4 +1,9 @@
-const formatTimestamp = () => new Date().toISOString();
+const formatTimestamp = () => {
+  const now = new Date();
+  const date = now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' });
+  const time = now.toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false });
+  return `${date} ${time} WIB`;
+};
 
 const serializeMeta = (meta) => {
   if (!meta || Object.keys(meta).length === 0) return '';
