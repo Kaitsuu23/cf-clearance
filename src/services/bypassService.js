@@ -74,18 +74,24 @@ export const getWafSession = async (url, { timeoutMs = DEFAULT_TIMEOUT_MS, force
       }
 
       // Ambil semua data dari page yang sudah di-bypass
-      // JANGAN navigate ulang — bisa trigger challenge baru
       const [cookies, userAgent, finalTitle] = await Promise.all([
         page.cookies(),
         page.evaluate(() => navigator.userAgent),
         page.title().catch(() => ''),
       ]);
 
+      const hasCfClearance = cookies.some((c) => c.name === 'cf_clearance');
+
+      // Log warning kalau title masih challenge tapi cookie sudah ada (loop case)
+      if (isChallengeTitle(finalTitle) && hasCfClearance) {
+        logger.warn('WAF: title still challenge but cf_clearance present — using cookie', { url, finalTitle });
+      }
+
       const solveTimeMs = Date.now() - startedAt;
       logger.info('WAF session obtained', {
         url,
         cookieCount: cookies.length,
-        hasCfClearance: cookies.some((c) => c.name === 'cf_clearance'),
+        hasCfClearance,
         solveTimeMs,
       });
 

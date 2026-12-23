@@ -87,11 +87,18 @@ export const waitForChallengeClear = async (page, timeoutMs, {
 
     if (snap.title !== null) lastTitle = snap.title;
 
+    // Kalau cf_clearance sudah ada → LANGSUNG clear, tidak peduli title/URL
+    // CF kadang loop challenge meski cookie sudah diberikan — kita tidak ikut loop
+    if (snap.hasCfClearance) {
+      if (settleMs > 0) await sleep(settleMs);
+      return { cleared: true, hasCfClearance: true, title: snap.title || lastTitle };
+    }
+
     const urlOk = !isChallengeUrl(snap.currentUrl || '');
     const titleOk = !isChallengeTitle(snap.title || '');
-    if ((snap.hasCfClearance || !requireCookie) && urlOk && titleOk) {
+    if (!requireCookie && urlOk && titleOk) {
       if (settleMs > 0) await sleep(settleMs);
-      return { cleared: true, hasCfClearance: snap.hasCfClearance, title: snap.title || lastTitle };
+      return { cleared: true, hasCfClearance: false, title: snap.title || lastTitle };
     }
   }
 
