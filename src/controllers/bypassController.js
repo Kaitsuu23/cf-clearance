@@ -71,7 +71,9 @@ export const handleFetch = asyncHandler(async (req, res) => {
   const doFetch = async (session) =>
     fetchWithSession(url, {
       cookies: session.cookies,
-      headers: session.headers,
+      // headers dari bypass session TIDAK di-pass — buildCfHeaders di cycleTlsClient
+      // sudah generate headers yang benar dari userAgent. capturedHeaders dari CDP
+      // sering mengandung sec-fetch-site/referer yang tidak cocok untuk subsequent requests.
       userAgent: session.userAgent,
       method,
       body,
