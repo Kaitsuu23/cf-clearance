@@ -73,6 +73,25 @@ export const getWafSession = async (url, { timeoutMs = DEFAULT_TIMEOUT_MS, force
         }
       }
 
+      // Poll sampai jumlah cookie stabil (site set session cookie async via JS).
+      // Batas 8 detik — kalau tidak bertambah lagi, lanjut.
+      {
+        const pollEnd = Date.now() + 8000;
+        let prevCount = -1;
+        let stableCount = 0;
+        while (Date.now() < pollEnd) {
+          await new Promise((r) => setTimeout(r, 400));
+          const c = await page.cookies().catch(() => []);
+          if (c.length === prevCount) {
+            stableCount++;
+            if (stableCount >= 3) break; // stabil 3x berturut-turut → selesai
+          } else {
+            stableCount = 0;
+          }
+          prevCount = c.length;
+        }
+      }
+
       // Ambil semua data dari page yang sudah di-bypass
       const [cookies, userAgent, finalTitle] = await Promise.all([
         page.cookies(),
